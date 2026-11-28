@@ -11,6 +11,7 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import type { Journey, LatLon, Stop, VehiclePosition, VehicleRouteResponse } from '../types';
 import { routeColor } from '../lib/format';
 import { journeyEndpoints } from '../lib/journeyMap';
+import { journeyLegColors } from '../lib/journeyLegColors';
 import {
   applyMoovitNightPalette,
   applyUprightLabels,
@@ -790,7 +791,8 @@ export function MapCanvas({
       // transfer, and egress walks all stay visible as dashed paths.
       const walkFeatures: GeoJSON.Feature[] = [];
       let transitIdx = 0;
-      for (const leg of journey.legs) {
+      const legColors = journeyLegColors(journey.legs);
+      for (const [legIdx, leg] of journey.legs.entries()) {
         let coords: [number, number][] = [];
         if (leg.mode === 'walk') {
           if (leg.geometry && leg.geometry.length >= 2) {
@@ -818,12 +820,8 @@ export function MapCanvas({
           map.addSource(srcId, { type: 'geojson', data: emptyFc() });
         }
         const layerId = srcId;
-        // Moovit paints the active itinerary in cyan/teal, not agency brand colours.
-        const tn = leg.route.typeName.toLowerCase();
-        const isBus = tn === 'bus' || tn === '' || tn === 'trolleybus';
-        const color = isBus
-          ? '#4db6ac'
-          : routeColor(leg.route.color, leg.route.typeName);
+        // Each ride in its operator's colour; a repeated colour gets another shade.
+        const color = legColors[legIdx] ?? routeColor(leg.route.color, leg.route.typeName);
         (map.getSource(srcId) as maplibregl.GeoJSONSource).setData(lineFc(coords));
         upsertGlowLineLayer(map, layerId, srcId, color, 7, 1);
         transitIdx++;
@@ -1083,14 +1081,13 @@ export function MapCanvas({
     if (!map) return;
     const draw = () => {
       const features: GeoJSON.Feature[] = [];
+      const legColors = journey ? journeyLegColors(journey.legs) : [];
       for (const [legIdx, stops] of stopsByLeg) {
         const leg = journey?.legs[legIdx];
         if (!leg || leg.mode !== 'transit') continue;
         // During a trip only the current and coming rides matter.
         if (activeLegIndex != null && legIdx < activeLegIndex) continue;
-        const tn = leg.route.typeName.toLowerCase();
-        const isBus = tn === 'bus' || tn === '' || tn === 'trolleybus';
-        const color = isBus ? '#4db6ac' : routeColor(leg.route.color, leg.route.typeName);
+        const color = legColors[legIdx] ?? routeColor(leg.route.color, leg.route.typeName);
         stops.forEach((s, i) => {
           features.push({
             type: 'Feature',
