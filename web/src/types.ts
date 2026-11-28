@@ -84,6 +84,8 @@ export interface TransitLeg {
   /** Shape slice from planner; each pair is [lat, lon]. */
   geometry?: [number, number][];
   tripId?: string;
+  /** Planner's trip index: the same id stop boards put on each departure (`next[].tripId`). */
+  tripIndex?: number;
   /** Runs tomorrow (the planner rolled over after tonight's last bus). */
   nextDay?: boolean;
   /** ISO date (Israel) these clock times belong to, when known. */

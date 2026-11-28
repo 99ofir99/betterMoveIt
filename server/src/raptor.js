@@ -848,6 +848,8 @@ export class JourneyPlanner {
           // Defer shape / intermediate stops until the journey is kept.
           _geo: { trip, boardRow: p.boardRow, alightRow: p.alightRow },
           tripId: s.tripGtfsId ? s.tripGtfsId[trip] : undefined,
+          // Store trip index (same id the stop boards report), so the app can find this exact bus.
+          tripIndex: trip,
         });
         stop = p.boardStop;
       }
@@ -1051,6 +1053,7 @@ export class JourneyPlanner {
         durationSec: alt.arrival - alt.departure,
         _geo: { trip: alt.trip, boardRow: alt.boardRow, alightRow: alt.alightRow },
         tripId: s.tripGtfsId ? s.tripGtfsId[alt.trip] : undefined,
+        tripIndex: alt.trip,
       };
       const newLegs = legs.map((l, i) => (i === lastIdx ? altLeg : l));
       // Egress walk after last ride still ends at the same destination.
