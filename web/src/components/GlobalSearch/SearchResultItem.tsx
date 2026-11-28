@@ -1,12 +1,12 @@
 /** One search hit row — locations always show an empty/filled star. Visual only. */
 
 import { Icon } from '../icons/Icon';
-import { TransitModeIcon } from '../icons';
 import type { Line, Place, SearchResult, Stop } from '../../types';
-import { contrastText, routeColor } from '../../lib/format';
 import { formatRailFinalCity } from '../../lib/lineCategory';
 import { isHeavyRailRoute, railTrainNumber } from '../../lib/railLabel';
 import { SearchFavButton } from './SearchFavButton';
+import { RouteBadge } from '../common/RouteBadge';
+import { operatorColor } from '../../lib/operatorColor';
 import { t } from '../../lib/i18n';
 
 interface SearchResultItemProps {
@@ -37,7 +37,6 @@ export function SearchResultItem({
   onToggleLine,
 }: SearchResultItemProps) {
   if (r.kind === 'line') {
-    const bg = routeColor(r.color, r.typeName || 'bus');
     const line: Line = {
       id: String(r.id ?? r.index ?? i),
       index: r.index ?? Number(r.id) ?? 0,
@@ -48,6 +47,7 @@ export function SearchResultItem({
       typeName: r.typeName || 'bus',
       color: r.color,
       agency: r.agency,
+      agencyId: r.agencyId,
     };
     const isTram =
       (line.typeName || '').toLowerCase() === 'tram' ||
@@ -62,17 +62,13 @@ export function SearchResultItem({
     return (
       <li className="search-result-row">
         <button type="button" className="suggestions__row" onClick={() => onPickLine(line)}>
-          <span
-            className={[
-              'suggestions__line-badge',
-              isTram ? 'suggestions__line-badge--tram' : '',
-            ]
-              .filter(Boolean)
-              .join(' ')}
-            style={{ background: bg, color: contrastText(bg) }}
-          >
-            {isTram ? null : <TransitModeIcon typeName={line.typeName || 'bus'} size={14} />} {badgeLabel}
-          </span>
+          <RouteBadge
+            className="suggestions__line-badge"
+            label={badgeLabel}
+            typeName={isTram ? 'tram' : line.typeName || 'bus'}
+            color={line.color}
+            accentColor={operatorColor(line)}
+          />
           <span className="suggestions__text">
             <span className="suggestions__name">{subtitle}</span>
           </span>

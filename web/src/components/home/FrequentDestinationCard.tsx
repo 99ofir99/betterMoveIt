@@ -27,6 +27,7 @@ import { ArrivalStatusIcon } from '../shared/ArrivalEta';
 import { t } from '../../lib/i18n';
 import { formatClock } from '../../lib/format';
 import { previewLegs } from '../../lib/previewLegs';
+import { operatorColor } from '../../lib/operatorColor';
 
 // ── Leg chip renderers ───────────────────────────────────────────────────────
 
@@ -52,7 +53,12 @@ function TransitChip({ leg }: { leg: TransitLeg }) {
   const dest = isRail ? transitDestinationLabel(leg.route, leg.headsign) : '';
   return (
     <span className="fdcard__transit-chip">
-      <LineBadge label={label} mode={isTram ? 'tram' : isBus ? 'bus' : 'rail'} size="sm" />
+      <LineBadge
+        label={label}
+        mode={isTram ? 'tram' : isBus ? 'bus' : 'rail'}
+        accentColor={operatorColor(leg.route)}
+        size="sm"
+      />
       {dest ? (
         <span className="fdcard__rail-dest" dir="auto">
           {dest}

@@ -13,6 +13,8 @@ export interface RouteBadgeProps {
   title?: string;
   /** Accessible name when it differs from the visible label. */
   ariaLabel?: string;
+  /** Bus only: bottom strip colour for the line's operator (see lib/operatorColor). */
+  accentColor?: string;
 }
 
 export interface BundledLineBadgeProps {
