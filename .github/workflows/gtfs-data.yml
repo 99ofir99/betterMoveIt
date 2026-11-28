@@ -8,8 +8,10 @@
 #   deploy: repo secret RENDER_DEPLOY_HOOKS = one or more Render deploy-hook URLs
 #           (space or newline separated). Without it the asset is still published.
 #
-# GitHub runs `schedule` only from the default branch; until this file is there,
-# a push to feat/riko that touches the ingest code (or this file) runs it.
+# GitHub runs `schedule` only from the default branch (this file is on main).
+# No push trigger: merging main into feat/riko touched tools/ingest and rebuilt the
+# data plus an extra Render deploy that cancelled the one in progress. After an
+# ingest change, run it by hand (Actions > GTFS data > Run workflow).
 name: GTFS data
 
 on:
@@ -20,12 +22,6 @@ on:
       days:
         description: 'Days of service to keep (blank = GTFS_DAYS or 7)'
         required: false
-  push:
-    branches: [feat/riko]
-    paths:
-      - .github/workflows/gtfs-data.yml
-      - tools/ingest/**
-      - tools/lib/csv.mjs
 
 permissions:
   contents: write
