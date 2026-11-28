@@ -13,7 +13,12 @@ const HASADNA_LIST_URL =
   'https://open-bus-stride-api.hasadna.org.il/siri_vehicle_locations/list';
 
 const FRESH_MS = Number(process.env.HASADNA_FRESH_MINUTES || 10) * 60_000;
-const FETCH_LIMIT = Number(process.env.HASADNA_VEHICLE_LIMIT || 2000);
+/**
+ * Row cap for one snapshot request. A national snapshot is ~4,000 rows on a
+ * Saturday night and more on weekdays; the old 2,000 cap cut every snapshot in
+ * half, so whole lines (e.g. Kavim 500) never showed up.
+ */
+const FETCH_LIMIT = Number(process.env.HASADNA_VEHICLE_LIMIT || 12000);
 /** Serve cache without waiting on upstream when younger than this. */
 const CACHE_TTL_MS = Number(process.env.HASADNA_CACHE_MS || 8_000);
 /** Soft ceiling for a refresh; clients should not block this long. */
@@ -94,23 +99,60 @@ function response(bbox, routeId) {
   };
 }
 
+async function getJson(url) {
+  const res = await fetch(url, {
+    headers: { Accept: 'application/json', 'User-Agent': 'BetterMoveIt/1.0' },
+    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+  });
+  if (!res.ok) throw new Error(`Hasadna HTTP ${res.status}`);
+  const rows = await res.json();
+  if (!Array.isArray(rows)) throw new Error('Hasadna: unexpected response');
+  return rows;
+}
+
+function listUrl(params) {
+  const url = new URL(HASADNA_LIST_URL);
+  for (const [k, v] of Object.entries(params)) url.searchParams.set(k, String(v));
+  return url;
+}
+
+/** Rows of whole snapshots (Hasadna stores one snapshot per minute). */
+async function fetchSnapshots(ids) {
+  const rows = await getJson(
+    listUrl({ siri_snapshot_ids: ids.join(','), limit: FETCH_LIMIT }),
+  );
+  const wanted = new Set(ids.map(String));
+  // A server that ignores the filter (e.g. a local mock) returns everything.
+  return rows.filter((r) => r.siri_snapshot_id == null || wanted.has(String(r.siri_snapshot_id)));
+}
+
+/** Row count of the last complete snapshot, to spot one still being written. */
+let lastFullCount = 0;
+
 /**
- * Pull a fresh national-ish snapshot into cache (no bbox — filter locally).
+ * Pull the newest national snapshot into cache (no bbox — filter locally).
+ * The newest snapshot can still be filling up; when it is clearly smaller than
+ * the last full one, the previous minute's snapshot is merged in.
  */
 async function refreshHasadna() {
   const now = Date.now();
-  const url = new URL(HASADNA_LIST_URL);
-  url.searchParams.set('limit', String(FETCH_LIMIT));
-  url.searchParams.set('order_by', 'siri_snapshot_id desc');
-
   try {
-    const res = await fetch(url, {
-      headers: { Accept: 'application/json', 'User-Agent': 'BetterMoveIt/1.0' },
-      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-    });
-    if (!res.ok) throw new Error(`Hasadna HTTP ${res.status}`);
-    const rows = await res.json();
-    if (!Array.isArray(rows)) throw new Error('Hasadna: unexpected response');
+    const head = await getJson(listUrl({ limit: 1, order_by: 'siri_snapshot_id desc' }));
+    const latestId = Number(head[0]?.siri_snapshot_id);
+    let rows;
+    if (!Number.isFinite(latestId)) {
+      rows = await getJson(listUrl({ limit: FETCH_LIMIT, order_by: 'siri_snapshot_id desc' }));
+    } else {
+      rows = await fetchSnapshots([latestId]);
+      if (rows.length < lastFullCount * 0.9) {
+        const previous = await fetchSnapshots([latestId - 1]);
+        // The previous minute is complete; track it so a quieter hour adapts.
+        lastFullCount = previous.length;
+        rows = rows.concat(previous);
+      } else {
+        lastFullCount = rows.length;
+      }
+    }
 
     const seen = new Map();
     for (const row of rows) {
