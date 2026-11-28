@@ -11,6 +11,7 @@
 import maplibregl from 'maplibre-gl';
 import type { LatLon, VehiclePosition } from '../../types';
 import { confidenceFromAge, formatVehicleAge } from '../../lib/vehicleAge';
+import type { PickSpotlightOptions, SpotlightPosition } from './types';
 
 /** Glide duration between pings — shorter than the 5 s poll so buses settle. */
 const GLIDE_MS = 1600;
@@ -230,18 +231,33 @@ export class LiveVehicleLayer {
   }
 }
 
-/** Pick the buses to spotlight: nearest to `near`, at most `max`, within `maxKm`. */
+/**
+ * Pick the buses to spotlight: nearest to `near`, at most `max`, within `maxKm`.
+ * When `preferIds` is set and any of those buses are on screen, only they compete
+ * (so a journey Live press pings the next boarding line, not a closer favourite).
+ */
 export function pickSpotlight(
-  positions: Array<{ id: string; lat: number; lon: number }>,
+  positions: SpotlightPosition[],
   near: LatLon | null,
-  max = 3,
-  maxKm = 8
-): Array<{ id: string; lat: number; lon: number }> {
+  maxOrOpts: number | PickSpotlightOptions = 3,
+  maxKmArg = 8,
+): SpotlightPosition[] {
   if (!positions.length) return [];
-  if (!near) return positions.slice(0, max);
+  const opts: PickSpotlightOptions =
+    typeof maxOrOpts === 'number' ? { max: maxOrOpts, maxKm: maxKmArg } : maxOrOpts;
+  const max = opts.max ?? 3;
+  const maxKm = opts.maxKm ?? 8;
+  const preferIds = opts.preferIds;
+  const preferred =
+    preferIds && preferIds.size > 0
+      ? positions.filter((p) => preferIds.has(p.id))
+      : [];
+  // Prefer the journey's next line(s); fall back to any tracked bus if none report.
+  const pool = preferred.length > 0 ? preferred : positions;
+  if (!near) return pool.slice(0, max);
   const kmPerDegLat = 111.32;
   const kmPerDegLon = 111.32 * Math.cos((near.lat * Math.PI) / 180);
-  const ranked = positions
+  const ranked = pool
     .map((p) => ({
       p,
       d: Math.hypot((p.lat - near.lat) * kmPerDegLat, (p.lon - near.lon) * kmPerDegLon),

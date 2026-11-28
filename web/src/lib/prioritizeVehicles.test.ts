@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import type { FavoriteLine, Journey, VehiclePosition } from '../types';
+import type { FavoriteLine, Journey, RouteInfo, VehiclePosition } from '../types';
 import {
   journeyHasLiveTrackableLeg,
+  lineKeysForNextLiveLeg,
   lineKeysFromFavoriteLines,
   lineKeysFromJourneys,
   prioritizeVehicles,
@@ -297,6 +298,57 @@ describe('light rail is never live-tracked', () => {
   it('skips tram favourites', () => {
     const favs = [{ id: '6350', line: { ...R1, id: '6350' } }] as FavoriteLine[];
     expect(lineKeysFromFavoriteLines(favs)).toEqual([]);
+  });
+});
+
+describe('lineKeysForNextLiveLeg', () => {
+  const DAN_5 = {
+    index: 100,
+    shortName: '5',
+    displayName: '5',
+    longName: 'x',
+    agency: 'דן',
+    agencyId: '5',
+    type: 3,
+    typeName: 'bus',
+  };
+  const walk = {
+    mode: 'walk' as const,
+    from: { lat: 0, lon: 0 },
+    to: { lat: 0, lon: 0 },
+    fromName: 'a',
+    toName: 'b',
+    distanceM: 100,
+    durationSec: 60,
+  };
+
+  it('returns the first bus leg (skipping walks)', () => {
+    const j = {
+      ...journeyOf(leg(DAN_18)),
+      legs: [walk, leg(DAN_18)],
+    } as Journey;
+    expect(lineKeysForNextLiveLeg(j)).toEqual(['5|18']);
+  });
+
+  it('skips light rail and lands on the next bus', () => {
+    const j = journeyOf(leg(R1), leg(DAN_18));
+    expect(lineKeysForNextLiveLeg(j)).toEqual(['5|18']);
+  });
+
+  it('starts at fromLeg so later legs win during an active trip', () => {
+    const j = journeyOf(leg(DAN_5), leg(DAN_18));
+    expect(lineKeysForNextLiveLeg(j, 0)).toEqual(['5|5']);
+    expect(lineKeysForNextLiveLeg(j, 1)).toEqual(['5|18']);
+  });
+
+  it('includes clamped corridor alternatives for that transit slot', () => {
+    const alt = { ...DAN_5, index: 101, shortName: '25', displayName: '25' } as RouteInfo;
+    const j = journeyOf(leg(DAN_18), leg(DAN_5));
+    // Slot 1 = second transit leg → DAN_5 + alt
+    expect(lineKeysForNextLiveLeg(j, 1, [[DAN_18 as RouteInfo], [DAN_5 as RouteInfo, alt]])).toEqual([
+      '5|5',
+      '5|25',
+    ]);
   });
 });
 

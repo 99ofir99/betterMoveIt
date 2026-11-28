@@ -103,6 +103,32 @@ export function lineKeysFromJourneys(journeys: Iterable<Journey | null | undefin
   return keys;
 }
 
+/**
+ * Live-match keys for the next boardable bus leg at/after `fromLeg`.
+ * Includes clamped corridor alternatives for that transit slot so any of the
+ * acceptable lines can receive the Live location ping.
+ */
+export function lineKeysForNextLiveLeg(
+  journey: Journey | null | undefined,
+  fromLeg = 0,
+  transitAlternatives?: RouteInfo[][],
+): string[] {
+  if (!journey) return [];
+  const start = Math.max(0, fromLeg);
+  let transitIdx = -1;
+  for (let i = 0; i < journey.legs.length; i++) {
+    const leg = journey.legs[i];
+    if (leg.mode !== 'transit') continue;
+    transitIdx++;
+    if (i < start) continue;
+    if (!isLiveTrackableRoute(leg.route)) continue;
+    const alts = transitAlternatives?.[transitIdx];
+    const routes = alts && alts.length > 0 ? alts : [leg.route];
+    return routes.flatMap((route) => liveKeysForRoute(route));
+  }
+  return [];
+}
+
 /** Collect match tokens from saved favourite lines (bus lines only). */
 export function lineKeysFromFavoriteLines(favorites: Iterable<FavoriteLine>): string[] {
   const keys: string[] = [];
