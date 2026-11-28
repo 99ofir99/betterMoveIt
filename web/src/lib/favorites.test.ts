@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { ensureFavoriteLineGtfsIds, loadFavorites, saveFavorites } from './favorites';
+import { ensureFavoriteLineGtfsIds, favoriteLineNeedsRefresh, loadFavorites, saveFavorites } from './favorites';
+import { busBadgeColor, lineDisplayColor } from './lineColor';
 import type { FavoriteLine, Line } from '../types';
 
 const KEY = 'bmi.favorites.v1';
@@ -66,5 +67,46 @@ describe('ensureFavoriteLineGtfsIds', () => {
 
     expect(changed).toBe(false);
     expect(loadFavorites().lines[0].line.gtfsId).toBeUndefined();
+  });
+});
+
+describe('favourite line operator colour (old snapshots)', () => {
+  beforeEach(() => {
+    mockLocalStorage();
+    localStorage.removeItem(KEY);
+  });
+
+  it('flags snapshots with no operator even when they already have a gtfsId', () => {
+    expect(favoriteLineNeedsRefresh(bus({ id: '1', index: 1, shortName: '9', gtfsId: 'g1' }))).toBe(true);
+    expect(
+      favoriteLineNeedsRefresh(bus({ id: '1', index: 1, shortName: '9', gtfsId: 'g1', agencyId: '5' })),
+    ).toBe(false);
+    expect(
+      favoriteLineNeedsRefresh(bus({ id: '1', index: 1, shortName: '9', gtfsId: 'g1', agency: 'דן' })),
+    ).toBe(false);
+  });
+
+  it('back-fills the operator so Favourites shows the same colour as the map', async () => {
+    const old = bus({ id: '7', index: 7, shortName: '9', gtfsId: 'g7' }); // saved before agencyId existed
+    saveFavorites({ places: [], stops: [], lines: [{ id: '7', line: old }] });
+    expect(busBadgeColor(loadFavorites().lines[0].line)).toBe('#12b5a8'); // teal fallback = the bug
+
+    const changed = await ensureFavoriteLineGtfsIds(async () =>
+      bus({ id: '7', index: 7, shortName: '9', gtfsId: 'g7', agencyId: '5', agency: 'דן' }),
+    );
+
+    expect(changed).toBe(true);
+    const saved = loadFavorites().lines[0].line;
+    expect(saved.agencyId).toBe('5');
+    expect(busBadgeColor(saved)).toBe(lineDisplayColor({ typeName: 'bus', agencyId: '5', color: '#FF9933' }));
+    expect(busBadgeColor(saved)).toBe('#082858');
+  });
+
+  it('does not rewrite favourites that are already complete', async () => {
+    const full = bus({ id: '7', index: 7, shortName: '9', gtfsId: 'g7', agencyId: '5', agency: 'דן' });
+    saveFavorites({ places: [], stops: [], lines: [{ id: '7', line: full }] });
+    const fetchLine = vi.fn(async () => full);
+    expect(await ensureFavoriteLineGtfsIds(fetchLine)).toBe(false);
+    expect(fetchLine).not.toHaveBeenCalled();
   });
 });

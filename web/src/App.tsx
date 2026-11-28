@@ -18,6 +18,7 @@ import { MapLocationPicker, type MapPickSlot } from "./components/MapLocationPic
 import { ServiceAlertsBanner } from "./components/ServiceAlertsBanner";
 import { TripProgressSheet } from "./components/trip/TripProgressSheet";
 import { ActiveTripPip } from "./components/trip/ActiveTripPip";
+import { pickMapJourney } from "./lib/mapJourney";
 import { ConfirmReplaceTrip } from "./components/trip/ConfirmReplaceTrip";
 import { HomeScreen } from "./components/home/HomeScreen";
 import { ResultsToolbar } from "./components/results/ResultsToolbar";
@@ -276,7 +277,13 @@ export default function App() {
   const [shiftedJourney, setShiftedJourney] = useState<Journey | null>(null);
   const activeJourney: Journey | null =
     shiftedJourney ?? journeys[state.selectedJourney]?.journey ?? journeys[0]?.journey ?? null;
-  const mapJourney = activeTab === "directions" ? activeJourney : null;
+  // Live Directions draws the running trip, not whatever the planner holds.
+  const mapJourney = pickMapJourney({
+    tripLive,
+    tripJourney: activeTrip?.journey,
+    onDirectionsTab: activeTab === "directions",
+    plannedJourney: activeJourney,
+  });
   // On a route the drawn line already shows where to board; generic "stops around you" dots only confuse.
   const NO_STOPS = useMemo<Stop[]>(() => [], []);
   /** A live bus the user tapped: its whole route is drawn until dismissed. */
