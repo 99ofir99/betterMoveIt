@@ -139,6 +139,8 @@ export interface SearchResult {
   type?: number;
   typeName?: string;
   agency?: string;
+  /** GTFS agency_id — picks the operator colour of the line badge. */
+  agencyId?: string;
   index?: number;
 }
 

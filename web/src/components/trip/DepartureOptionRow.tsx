@@ -19,6 +19,7 @@ import { ArrivalStatusIcon } from '../shared/ArrivalEta';
 import type { DepartureGroup, DepartureNext } from '../../types';
 import type { OptionRowProps } from './types';
 import { t } from '../../lib/i18n';
+import { operatorColor } from '../../lib/operatorColor';
 
 function EtaPillContent({ next }: { next: DepartureNext | null | undefined }) {
   const minutes = next != null ? Math.max(0, next.minutes) : null;
@@ -74,6 +75,7 @@ function LineInfo({
         label={badgeLabel}
         typeName={group.route.typeName}
         color={group.route.color}
+        accentColor={operatorColor(group.route)}
       />
       <div className="ld-option__info">
         <div className="ld-option__headline">

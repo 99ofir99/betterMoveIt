@@ -4,6 +4,7 @@ import { isLightRailRoute } from '../../lib/transportMode';
 import { LineEndpoints } from '../shared/LineEndpoints';
 import { LineBadge } from '../shared/LineBadge';
 import type { LineRowProps } from './types';
+import { operatorColor } from '../../lib/operatorColor';
 
 function lineBadgeMode(line: LineRowProps['line']): 'bus' | 'rail' | 'tram' {
   if (isLightRailRoute(line)) return 'tram';
@@ -22,7 +23,7 @@ export function LineRow({ line, onOpen, showDivider = true }: LineRowProps) {
   return (
     <div className={`line-row ${showDivider ? 'line-row--divided' : ''}`}>
       <button type="button" className="line-row__btn" onClick={() => onOpen(line)}>
-        <LineBadge label={name} mode={lineBadgeMode(line)} />
+        <LineBadge label={name} mode={lineBadgeMode(line)} accentColor={operatorColor(line)} />
         <span className="line-row__name" dir="auto">
           <LineEndpoints text={subtitle} />
         </span>
