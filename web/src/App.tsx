@@ -66,11 +66,16 @@ import { VehicleFocusBar } from "./components/live/VehicleFocusBar";
 import { rankJourneys, type SortMode } from "./lib/sort";
 import { clampJourneys } from "./lib/clampJourneys";
 import { requestCompassPermission, useCompassHeading } from "./lib/useCompassHeading";
-import { FAVORITES_CHANGED_EVENT, loadFavorites } from "./lib/favorites";
+import {
+  ensureFavoriteLineGtfsIds,
+  FAVORITES_CHANGED_EVENT,
+  loadFavorites,
+} from "./lib/favorites";
 import { ghostJourneyRoutes } from "./lib/journeyMap";
 import {
   isLiveTrackableRoute,
   journeyHasLiveTrackableLeg,
+  lineKeysForNextLiveLeg,
   lineKeysFromFavoriteLines,
   lineKeysFromJourneys,
   liveKeyLabel,
@@ -79,6 +84,7 @@ import {
 } from "./lib/prioritizeVehicles";
 import { LiveToast } from "./components/live";
 import type { LiveToastState } from "./components/live/types";
+import type { LiveFocusRequest } from "./components/map/types";
 import { t, useLocale } from './lib/i18n';
 
 /** A line opened from a stop: the direction leaving it, and the stop to focus. */
@@ -303,7 +309,7 @@ export default function App() {
   const [lineSheetPeek, setLineSheetPeek] = useState(false);
   /** One-line answer after a Live location press (replaces the old floating bar). */
   const [liveToast, setLiveToast] = useState<LiveToastState | null>(null);
-  const [liveFocus, setLiveFocus] = useState<{ key: number; near: LatLon | null } | null>(null);
+  const [liveFocus, setLiveFocus] = useState<LiveFocusRequest | null>(null);
 
   const shownVehicles = useMemo(
     () =>
@@ -462,6 +468,21 @@ export default function App() {
     };
     window.addEventListener(FAVORITES_CHANGED_EVENT, onFavoritesChanged);
     return () => window.removeEventListener(FAVORITES_CHANGED_EVENT, onFavoritesChanged);
+  }, []);
+
+  // Older favourites only stored the line number — patch in GTFS ids so Live
+  // location shows that corridor, not every other "19" in the country.
+  useEffect(() => {
+    let cancelled = false;
+    void ensureFavoriteLineGtfsIds(async (index) => {
+      const detail = await api.lineDetail(String(index));
+      return detail.line;
+    }).then((changed) => {
+      if (!cancelled && changed) setFavTick((x) => x + 1);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   // More tab writes settings to localStorage — keep live-buses / walk in sync.
@@ -936,13 +957,18 @@ export default function App() {
   /**
    * Live location pressed: make sure tracking is on, then fly the map to the
    * nearest buses of the tracked lines (relative to `near`) and blink them.
+   * Optional `preferredKeys` (journey next-leg) scopes the blink to those lines.
    * Pressing again re-finds them; the LIVE chip's ✕ turns tracking off.
    */
-  const requestLiveFocus = useCallback((near: LatLon | null) => {
+  const requestLiveFocus = useCallback((near: LatLon | null, preferredKeys?: string[]) => {
     setLiveBuses(true);
     saveSettings({ showLiveBuses: true });
     const key = Date.now();
-    setLiveFocus({ key, near });
+    setLiveFocus({
+      key,
+      near,
+      preferredKeys: preferredKeys?.length ? preferredKeys : undefined,
+    });
     setLiveToast({ key, count: null });
   }, []);
   const dismissLiveToast = useCallback(() => setLiveToast(null), []);
@@ -970,12 +996,36 @@ export default function App() {
   );
 
   const handleDirectionsLive = useCallback(() => {
-    requestLiveFocus(liveAnchorForJourney(activeJourney));
-  }, [requestLiveFocus, liveAnchorForJourney, activeJourney]);
+    const card = journeys[state.selectedJourney] ?? journeys[0];
+    requestLiveFocus(
+      liveAnchorForJourney(activeJourney),
+      lineKeysForNextLiveLeg(activeJourney, 0, card?.transitAlternatives),
+    );
+  }, [
+    requestLiveFocus,
+    liveAnchorForJourney,
+    activeJourney,
+    journeys,
+    state.selectedJourney,
+  ]);
 
   const handleTripLive = useCallback(() => {
-    requestLiveFocus(liveAnchorForJourney(activeTrip?.journey, activeTrip?.legIndex ?? 0));
-  }, [requestLiveFocus, liveAnchorForJourney, activeTrip?.journey, activeTrip?.legIndex]);
+    const fromLeg = activeTrip?.legIndex ?? 0;
+    requestLiveFocus(
+      liveAnchorForJourney(activeTrip?.journey, fromLeg),
+      lineKeysForNextLiveLeg(
+        activeTrip?.journey,
+        fromLeg,
+        activeTrip?.transitAlternatives,
+      ),
+    );
+  }, [
+    requestLiveFocus,
+    liveAnchorForJourney,
+    activeTrip?.journey,
+    activeTrip?.legIndex,
+    activeTrip?.transitAlternatives,
+  ]);
 
   /** Recenter + unlock compass (iOS needs a gesture for heading). */
   const handleLocate = useCallback(async () => {
@@ -1394,6 +1444,7 @@ export default function App() {
                 journeys[state.selectedJourney]?.transitAlternatives ??
                 journeys[0]?.transitAlternatives
               }
+              departNow={state.when === "now"}
               onEarlier={() => shiftPlan(-1)}
               onLater={() => shiftPlan(1)}
               onStartTrip={handleStartTrip}

@@ -3,7 +3,7 @@
  * and the card would keep saying "Leaves now" for a trip that is gone.
  */
 import type { Journey, TransitLeg } from '../types';
-import { israelClock, secondsSinceLocalMidnight } from './format';
+import { isTonightAfterMidnight, israelClock, secondsSinceLocalMidnight } from './format';
 import { t } from './i18n';
 
 /** Within this window a past time is "already left"; beyond it, it is tomorrow's bus. */
@@ -113,8 +113,8 @@ export function departureDayLabel(
 ): string {
   const base = typeof day === 'number' ? day : day ? 1 : 0;
   const calendarDay = base + Math.floor(depSec / 86400);
-  if (calendarDay === 1) return t('Tomorrow');
   const ahead = depSec + base * 86400 - now.seconds;
+  if (calendarDay === 1) return isTonightAfterMidnight(depSec, ahead) ? '' : t('Tomorrow');
   if (calendarDay >= 2 || (calendarDay === 0 && now.seconds < AFTER_MIDNIGHT_END_SEC && ahead > NAME_DAY_AHEAD_SEC)) {
     const dow = new Date(isoToUtcMs(now.isoDate) + calendarDay * 86400000).getUTCDay();
     return t(WEEKDAYS[dow]);

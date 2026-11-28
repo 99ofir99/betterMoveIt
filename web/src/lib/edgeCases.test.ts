@@ -18,6 +18,12 @@ describe('departsTomorrow', () => {
     expect(departsTomorrow(30, 23 * 3600)).toBe(false);
     expect(departsTomorrow(300, 1 * 3600)).toBe(false);
   });
+  it('does not call a bus shortly after midnight "tomorrow"', () => {
+    // 23:28 → 00:29 is tonight's bus.
+    expect(departsTomorrow(61, 23 * 3600 + 28 * 60)).toBe(false);
+    // 18:00 → 00:15 too.
+    expect(departsTomorrow(375, 18 * 3600)).toBe(false);
+  });
 });
 
 describe('trip insights on a walk-only trip', () => {

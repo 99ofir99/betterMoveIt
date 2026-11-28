@@ -11,6 +11,9 @@ import type { PrioritizeVehiclesOptions, RankedVehicle } from './prioritizeVehic
 const DEFAULT_LIMIT = 100;
 const DEFAULT_NEARBY_QUOTA = 70;
 
+/** Exact LineRef / GTFS route_id key: `id:<gtfsId>` or `id:<gtfsId>|<label>`. */
+const ID_PREFIX = 'id:';
+
 export function normalizeLineKey(value: string): string {
   return value.trim().toLowerCase();
 }
@@ -30,6 +33,8 @@ const SCOPE_SEP = '|';
 
 type LiveRouteRef = Pick<RouteInfo, 'type' | 'typeName' | 'shortName' | 'displayName'> & {
   agencyId?: string;
+  gtfsId?: string;
+  oppositeGtfsId?: string;
 };
 
 /**
@@ -42,19 +47,38 @@ export function isLiveTrackableRoute(route: Pick<RouteInfo, 'type' | 'typeName'>
 }
 
 /**
- * Match keys for one route. With an agency id the key is operator-scoped so
- * Dan 1 and Kavim 1 (both inside the map bbox) are told apart.
+ * Match keys for one route. Prefer the GTFS / SIRI LineRef so two corridors that
+ * share a published number (e.g. two "19"s in different cities) stay distinct.
+ * Fall back to operator-scoped short name when gtfsId is missing (old stores /
+ * favourites).
  */
+function idKey(gtfsId: string, name: string): string {
+  return name ? `${ID_PREFIX}${gtfsId}${SCOPE_SEP}${name}` : `${ID_PREFIX}${gtfsId}`;
+}
+
 export function liveKeysForRoute(route: LiveRouteRef): string[] {
   if (!isLiveTrackableRoute(route)) return [];
+  const gtfsId = (route.gtfsId ?? '').trim();
   const name = (route.shortName || route.displayName || '').trim();
+  if (gtfsId) {
+    // Label suffix is display-only (liveKeyLabel); matching uses the id part.
+    const keys = [idKey(gtfsId, name)];
+    const opposite = (route.oppositeGtfsId ?? '').trim();
+    if (opposite && opposite !== gtfsId) keys.push(idKey(opposite, name));
+    return keys;
+  }
   if (!name) return [];
   const agency = (route.agencyId ?? '').trim();
   return [agency ? `${agency}${SCOPE_SEP}${name}` : name];
 }
 
-/** Human label for a match key ("5|18" → "18"). */
+/** Human label for a match key ("5|18" → "18", "id:12345|19" → "19"). */
 export function liveKeyLabel(key: string): string {
+  if (key.startsWith(ID_PREFIX)) {
+    const rest = key.slice(ID_PREFIX.length);
+    const sep = rest.indexOf(SCOPE_SEP);
+    return sep >= 0 ? rest.slice(sep + 1) : rest;
+  }
   const sep = key.indexOf(SCOPE_SEP);
   return sep >= 0 ? key.slice(sep + 1) : key;
 }
@@ -79,13 +103,39 @@ export function lineKeysFromJourneys(journeys: Iterable<Journey | null | undefin
   return keys;
 }
 
+/**
+ * Live-match keys for the next boardable bus leg at/after `fromLeg`.
+ * Includes clamped corridor alternatives for that transit slot so any of the
+ * acceptable lines can receive the Live location ping.
+ */
+export function lineKeysForNextLiveLeg(
+  journey: Journey | null | undefined,
+  fromLeg = 0,
+  transitAlternatives?: RouteInfo[][],
+): string[] {
+  if (!journey) return [];
+  const start = Math.max(0, fromLeg);
+  let transitIdx = -1;
+  for (let i = 0; i < journey.legs.length; i++) {
+    const leg = journey.legs[i];
+    if (leg.mode !== 'transit') continue;
+    transitIdx++;
+    if (i < start) continue;
+    if (!isLiveTrackableRoute(leg.route)) continue;
+    const alts = transitAlternatives?.[transitIdx];
+    const routes = alts && alts.length > 0 ? alts : [leg.route];
+    return routes.flatMap((route) => liveKeysForRoute(route));
+  }
+  return [];
+}
+
 /** Collect match tokens from saved favourite lines (bus lines only). */
 export function lineKeysFromFavoriteLines(favorites: Iterable<FavoriteLine>): string[] {
   const keys: string[] = [];
   for (const fav of favorites) {
     keys.push(...liveKeysForRoute(fav.line));
     // Old favourites saved display names like "184 Dan" without an agency id.
-    if (!fav.line.agencyId && isLiveTrackableRoute(fav.line) && fav.line.displayName) {
+    if (!fav.line.gtfsId && !fav.line.agencyId && isLiveTrackableRoute(fav.line) && fav.line.displayName) {
       keys.push(fav.line.displayName);
     }
   }
@@ -106,16 +156,35 @@ function labelMatchesKey(label: string, key: string): boolean {
   );
 }
 
+/** Extract the GTFS / SIRI LineRef from an `id:…` preferred key. */
+function gtfsIdFromPreferredKey(key: string): string {
+  if (!key.startsWith(ID_PREFIX)) return '';
+  const rest = key.slice(ID_PREFIX.length);
+  const sep = rest.indexOf(SCOPE_SEP);
+  return sep >= 0 ? rest.slice(0, sep) : rest;
+}
+
 export function vehicleMatchesPreferred(
   vehicle: VehiclePosition,
   preferred: Set<string>
 ): boolean {
   if (!preferred.size) return false;
+
+  const routeId = vehicle.routeId ? normalizeLineKey(vehicle.routeId) : '';
+  if (routeId) {
+    for (const key of preferred) {
+      const id = gtfsIdFromPreferredKey(key);
+      if (id && id === routeId) return true;
+    }
+  }
+
+  // Legacy name / operator keys (no gtfsId on the favourite or journey leg).
   const line = vehicle.lineName ? normalizeLineKey(vehicle.lineName) : '';
   if (!line) return false;
   const op = vehicle.operatorRef ? normalizeLineKey(vehicle.operatorRef) : '';
   if (op && preferred.has(`${op}${SCOPE_SEP}${line}`)) return true;
   for (const key of preferred) {
+    if (key.startsWith(ID_PREFIX)) continue;
     const sep = key.indexOf(SCOPE_SEP);
     if (sep >= 0) {
       // Operator-scoped key: only a vehicle without an operator (old feed) may

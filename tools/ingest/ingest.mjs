@@ -8,6 +8,8 @@
  *   meta.json          feed summary (agencies, feed date, counts)
  *   stops.bin          stop records + spatial grid index
  *   routes.bin         route records + a route string table
+ *   route_ids.json     GTFS route_id → short name (SIRI LineRef labels)
+ *   route_gtfs_ids.json  route-index → GTFS route_id (exact live-bus match)
  *   trips.bin          trip records
  *   stop_times.bin     per-trip columnar timetables (prefix-summed offsets)
  *   shapes.bin         per-trip polylines (typed-array encoded)
@@ -413,8 +415,14 @@ log('writing routes.bin / trips.bin');
   fs.writeFileSync(path.join(OUT_DIR, 'routes.bin'), Buffer.concat([head, rec, strBlob]));
 
   // SIRI LineRef == GTFS route_id — map to published short names for live bus labels.
+  // Object form sorts integer-like keys, so also write index-order ids for exact matching
+  // (many routes share a short name across cities).
   const routeIdMap = Object.fromEntries(routes.map((r) => [String(r.id), r.shortName || '']));
   fs.writeFileSync(path.join(OUT_DIR, 'route_ids.json'), JSON.stringify(routeIdMap));
+  fs.writeFileSync(
+    path.join(OUT_DIR, 'route_gtfs_ids.json'),
+    JSON.stringify(routes.map((r) => String(r.id))),
+  );
 
   // trips: routeIdx(int32), serviceIdx(int32), shapeIdx(int32), headsignIdx(int32), direction(int8)
   const svcList = [...services.keys()];

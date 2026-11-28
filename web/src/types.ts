@@ -27,6 +27,10 @@ export interface Place extends LatLon {
 
 export interface RouteInfo {
   index: number;
+  /** GTFS route_id (== SIRI LineRef). Unique per corridor; shortName is not. */
+  gtfsId?: string;
+  /** Paired opposite-direction GTFS route_id, when the feed splits A→B / B→A. */
+  oppositeGtfsId?: string;
   shortName: string;
   displayName: string;
   longName: string;
@@ -84,6 +88,8 @@ export interface TransitLeg {
   /** Shape slice from planner; each pair is [lat, lon]. */
   geometry?: [number, number][];
   tripId?: string;
+  /** Planner's trip index: the same id stop boards put on each departure (`next[].tripId`). */
+  tripIndex?: number;
   /** Runs tomorrow (the planner rolled over after tonight's last bus). */
   nextDay?: boolean;
   /** ISO date (Israel) these clock times belong to, when known. */
@@ -228,6 +234,10 @@ export type TabName = "favorites" | "lines" | "directions" | "nearby" | "more";
 export interface Line {
   id: string;
   index: number;
+  /** GTFS route_id (== SIRI LineRef). Unique per corridor; shortName is not. */
+  gtfsId?: string;
+  /** Paired opposite-direction GTFS route_id, when the feed splits A→B / B→A. */
+  oppositeGtfsId?: string;
   shortName: string;
   longName: string;
   displayName: string;

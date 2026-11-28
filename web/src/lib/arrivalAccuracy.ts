@@ -11,7 +11,7 @@
  */
 
 import type { ArrivalConfidence, ArrivalSource, DepartureNext } from '../types';
-import { departsTomorrow, formatArrivalClock } from './format';
+import { departsTomorrow, formatArrivalClock, isTonightAfterMidnight, secondsSinceLocalMidnight } from './format';
 import { formatVehicleAge } from './vehicleAge';
 import { t } from './i18n';
 
@@ -101,7 +101,11 @@ export function formatEtaLabel(
   }
   const clock = formatArrivalClock(minutes, opts?.departureSec);
   // Boards peek into tomorrow morning: a bare "06:10" late at night reads as today.
-  return opts?.nextDay || departsTomorrow(minutes) ? t('Tomorrow {time}', { time: clock }) : clock;
+  // Tonight's buses after midnight ("00:29" at 23:30) stay a bare clock.
+  const tomorrow = opts?.nextDay
+    ? !isTonightAfterMidnight(opts.departureSec ?? secondsSinceLocalMidnight() + minutes * 60, minutes * 60)
+    : departsTomorrow(minutes);
+  return tomorrow ? t('Tomorrow {time}', { time: clock }) : clock;
 }
 
 export function formatSignalUpdated(next?: DepartureNext | null): string | null {

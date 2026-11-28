@@ -170,10 +170,16 @@ select {
 }
 
 /* MapLibre positions markers with physical offsets; an RTL page shifts them
-   off their coordinates (Hebrew UI showed buses/stops in the wrong place). */
+   off their coordinates (Hebrew UI showed buses/stops in the wrong place).
+   Markers must stay position:absolute — relative overrides put them in normal
+   flow inside the canvas container, so a 48px "you" marker pushes every live
+   bus ~48px south (looks like the bus drifts when you zoom). */
 .map-canvas,
 .map-canvas .maplibregl-marker {
   direction: ltr;
+}
+.map-canvas .maplibregl-marker {
+  position: absolute;
 }
 
 .map-canvas {
@@ -2703,7 +2709,8 @@ select {
 }
 
 .you-marker {
-  position: relative;
+  /* Do not set position here — MapLibre's .maplibregl-marker is absolute; a
+     relative override reflows markers and offsets live buses on zoom. */
   width: 48px;
   height: 48px;
   display: grid;
@@ -9259,16 +9266,18 @@ button.ld-option {
 }
 
 /* â”€â”€ Upcoming Arrivals sheet (Moovit Details & Timetables) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
+/* Shell overlay (like LinePicker) — covers Live Directions so drag stays here. */
 .ld-arrivals-backdrop {
-  position: fixed;
+  position: absolute;
   inset: 0;
-  z-index: 70;
+  z-index: 50;
   display: flex;
   align-items: flex-end;
   justify-content: center;
   background: rgba(0, 0, 0, 0.55);
   animation: ld-arrivals-backdrop-in 0.28s ease-out;
   pointer-events: auto;
+  touch-action: none;
 }
 
 @keyframes ld-arrivals-backdrop-in {
@@ -9281,13 +9290,14 @@ button.ld-option {
 }
 
 .ld-arrivals {
-  width: min(100%, 560px);
+  width: 100%;
   max-height: min(88vh, 760px);
+  min-height: min(52vh, 480px);
   display: flex;
   flex-direction: column;
-  background: var(--surface);
-  border-radius: 18px 18px 0 0;
-  box-shadow: 0 -8px 32px rgba(0, 0, 0, 0.45);
+  background: var(--surface-2);
+  border-radius: var(--radius) var(--radius) 0 0;
+  box-shadow: 0 -4px 24px rgba(0, 0, 0, 0.5);
   padding-bottom: max(12px, env(safe-area-inset-bottom));
   overflow: hidden;
   animation: ld-arrivals-sheet-in 0.34s cubic-bezier(0.22, 1, 0.36, 1);
@@ -9302,13 +9312,21 @@ button.ld-option {
   }
 }
 
+.ld-arrivals__drag {
+  flex: 0 0 auto;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
 .ld-arrivals__grabber {
   width: 40px;
   height: 4px;
   margin: 10px auto 4px;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.22);
-  flex: 0 0 auto;
+  pointer-events: none;
 }
 
 .ld-arrivals__header {
@@ -9369,7 +9387,8 @@ button.ld-option {
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
   flex: 1 1 auto;
-  min-height: 0;
+  min-height: 120px;
+  touch-action: pan-y;
 }
 
 .ld-arrivals__list .ld-option {

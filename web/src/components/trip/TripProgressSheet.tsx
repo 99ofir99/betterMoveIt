@@ -6,7 +6,7 @@
  *  2. ride  — single assumed/picked line + Switch + stop rail (on / will board)
  */
 
-import { useEffect, useMemo, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { sameCorridorRoute } from '../../lib/corridorLine';
 import { formatClock12h, formatDuration } from '../../lib/format';
 import { formatBundledLineLabel } from '../common/bundledLineLabel';
@@ -20,6 +20,7 @@ import { LiveDirectionsHeader } from './LiveDirectionsHeader';
 import { TripActionPills } from './TripActionPills';
 import { DonePhaseCard, WalkPhaseCard } from './TripPhaseCards';
 import { TransitRideCard } from './TransitRideCard';
+import { UpcomingArrivalsModal } from './UpcomingArrivalsModal';
 import { WaitOptionsCard } from './WaitOptionsCard';
 import { useAlerts } from './useAlerts';
 import { useLegPager } from './useLegPager';
@@ -28,7 +29,7 @@ import { useLinePicker } from './useLinePicker';
 import { useTripShare } from './useTripShare';
 import { useWaitOptions } from './useWaitOptions';
 import type { RouteInfo, TransitLeg, WalkLeg } from '../../types';
-import type { TripProgressSheetProps } from './types';
+import type { ArrivalsOverlayState, TripProgressSheetProps } from './types';
 import { t } from '../../lib/i18n';
 import { secondsSinceLocalMidnight } from '../../lib/format';
 
@@ -76,10 +77,15 @@ export function TripProgressSheet({
   const stages = useMemo(() => buildJourneyStages(legs), [legs]);
   const activeStage = activeStageIndex(stages, legIndex, phase);
 
+  const [arrivalsOverlay, setArrivalsOverlay] = useState<ArrivalsOverlayState | null>(null);
+  const linePicker = useLinePicker();
+  const overlayBlocksSheet = Boolean(arrivalsOverlay) || linePicker.pickerOpen;
+
   const { bind, snap, forceSnap } = useSheetDrag({
     initialSnap: 'peek',
     withNav: false,
     behavior: 'free',
+    enabled: !overlayBlocksSheet,
   });
 
   const handleSelectStage = (stageIndex: number) => {
@@ -91,7 +97,6 @@ export function TripProgressSheet({
   const stageScroll = useLegStageScroll(pager.viewIndex, stages.length, pager.select);
   const waitOptions = useWaitOptions(state);
   const handleShare = useTripShare(journey);
-  const linePicker = useLinePicker();
 
   useAlerts(state, alertsEnabled);
 
@@ -217,6 +222,18 @@ export function TripProgressSheet({
               countdownSec: countdown,
             });
 
+      const selectWaitRoute =
+        isActiveLeg && phase === 'waiting'
+          ? (route: RouteInfo) => {
+              claimCorridorLine(transitIdx, route);
+              // Picking a line advances to the ride / will-board stage.
+              const rideIdx = stages.findIndex(
+                (s) => s.kind === 'ride' && s.legIndex === stage.legIndex,
+              );
+              if (rideIdx >= 0) pager.select(rideIdx);
+            }
+          : undefined;
+
       return (
         <WaitOptionsCard
           options={optionsForPage}
@@ -224,18 +241,20 @@ export function TripProgressSheet({
           countdownSec={countdown}
           fromName={transitLeg.fromName}
           toName={transitLeg.toName}
+          onSwitch={openSwitch}
           selectedRoute={selectedRoute ?? transitLeg.route}
-          onSelectRoute={
-            isActiveLeg && phase === 'waiting'
-              ? (route) => {
-                  claimCorridorLine(transitIdx, route);
-                  // Picking a line advances to the ride / will-board stage.
-                  const rideIdx = stages.findIndex(
-                    (s) => s.kind === 'ride' && s.legIndex === stage.legIndex,
-                  );
-                  if (rideIdx >= 0) pager.select(rideIdx);
-                }
-              : undefined
+          onSelectRoute={selectWaitRoute}
+          onShowMoreOptions={(payload) =>
+            setArrivalsOverlay({
+              ...payload,
+              onSwitch: openSwitch,
+              onSelectRoute: selectWaitRoute
+                ? (route) => {
+                    selectWaitRoute(route);
+                    setArrivalsOverlay(null);
+                  }
+                : undefined,
+            })
           }
         />
       );
@@ -351,6 +370,20 @@ export function TripProgressSheet({
             onSelectCorridorLine?.(linePicker.pickingTransitIdx, route);
           }}
           onClose={linePicker.close}
+        />
+      )}
+
+      {arrivalsOverlay && (
+        <UpcomingArrivalsModal
+          open
+          onClose={() => setArrivalsOverlay(null)}
+          options={arrivalsOverlay.options}
+          stopName={arrivalsOverlay.stopName}
+          fromName={arrivalsOverlay.fromName}
+          toName={arrivalsOverlay.toName}
+          onSwitch={arrivalsOverlay.onSwitch}
+          selectedRoute={arrivalsOverlay.selectedRoute}
+          onSelectRoute={arrivalsOverlay.onSelectRoute}
         />
       )}
     </div>
