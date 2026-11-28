@@ -882,6 +882,7 @@ export class JourneyPlanner {
       out.push({
         name: stop.name,
         id: stop.id,
+        code: stop.code,
         arrival: s.stArrival[r],
         departure: s.stDeparture[r],
         lat: stop.lat,

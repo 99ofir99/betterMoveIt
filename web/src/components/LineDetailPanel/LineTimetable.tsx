@@ -11,6 +11,7 @@ import type { Line, LineTimetableResponse, Stop } from '../../types';
 import { RippleLoader } from '../common/RippleLoader';
 import { RouteBadge } from '../common/RouteBadge';
 import { BusIcon, ClockIcon } from '../shared/icons';
+import { operatorColor } from '../../lib/operatorColor';
 
 const DAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
@@ -102,7 +103,7 @@ export function LineTimetable({
           <ul className="lnd-tt__rows">
             {data.departures.map((d, i) => (
               <li key={`${d.tripId}-${d.departure}-${i}`} className={`lnd-tt__row${day === 0 && i === 0 ? ' is-next' : ''}`}>
-                <RouteBadge label={badgeLabel} typeName={line.typeName} color={line.color} />
+                <RouteBadge label={badgeLabel} typeName={line.typeName} color={line.color} accentColor={operatorColor(line)} />
                 <span className="lnd-tt__main">
                   <span className="lnd-tt__headsign" dir="auto">
                     {d.headsign.replace(/_/g, ' ')}

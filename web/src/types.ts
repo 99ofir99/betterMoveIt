@@ -42,6 +42,8 @@ export interface RouteInfo {
 export interface IntermediateStop {
   id: string;
   name: string;
+  /** Public stop code (sign number). */
+  code?: string;
   arrival: number;
   departure: number;
   /** Stop coordinates — used for live "current stop" rail (Moovit). */
@@ -139,6 +141,8 @@ export interface SearchResult {
   type?: number;
   typeName?: string;
   agency?: string;
+  /** GTFS agency_id — picks the operator colour of the line badge. */
+  agencyId?: string;
   index?: number;
 }
 

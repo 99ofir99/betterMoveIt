@@ -1017,6 +1017,15 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Entering Stations focuses the map on you, as if the locate button was pressed.
+  const [nearbyRecenterKey, setNearbyRecenterKey] = useState(0);
+  useEffect(() => {
+    if (activeTab !== "nearby") return;
+    if (state.userLocation) setNearbyRecenterKey((k) => k + 1);
+    else void state.locate();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTab]);
+
   const showFullScreenTab =
     activeTab === "favorites" ||
     activeTab === "more" ||
@@ -1204,6 +1213,7 @@ export default function App() {
           vehicleRoute={vehicleFocus}
           liveFocus={liveFocus}
           liveFocusLoading={vehiclesLoading}
+          recenterKey={nearbyRecenterKey}
           onLiveFocusDone={(n) => {
             // Live focus moved the camera — stop auto-follow so it stays on the buses.
             if (n > 0 && tripLive) setMapUserPanned(true);

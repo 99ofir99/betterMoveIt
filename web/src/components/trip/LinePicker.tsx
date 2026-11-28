@@ -9,6 +9,7 @@ import { RouteBadge } from '../common/RouteBadge';
 import { Icon } from '../icons/Icon';
 import type { RouteInfo } from '../../types';
 import { t } from '../../lib/i18n';
+import { operatorColor } from '../../lib/operatorColor';
 
 export interface LinePickerProps {
   alternatives: RouteInfo[];
@@ -62,6 +63,7 @@ export function LinePicker({ alternatives, onPick, onClose }: LinePickerProps) {
                   label={railTrainNumber(route)}
                   typeName={route.typeName}
                   color={route.color}
+                  accentColor={operatorColor(route)}
                 />
                 <span className="ld-line-picker__route-name">
                   {isHeavyRailRoute(route)

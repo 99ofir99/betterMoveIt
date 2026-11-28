@@ -7,6 +7,7 @@ import { RouteBadge } from './RouteBadge';
 import { formatBundledLineLabel, lineLabel } from './bundledLineLabel';
 import type { BundledLineBadgeProps } from './types';
 import { t } from '../../lib/i18n';
+import { operatorColor, sharedOperatorColor } from '../../lib/operatorColor';
 
 export function BundledLineBadge({ routes, className }: BundledLineBadgeProps) {
   if (!routes.length) return null;
@@ -18,6 +19,7 @@ export function BundledLineBadge({ routes, className }: BundledLineBadgeProps) {
         label={lineLabel(r)}
         typeName={r.typeName}
         color={r.color}
+        accentColor={operatorColor(r)}
         className={className}
       />
     );
@@ -31,6 +33,7 @@ export function BundledLineBadge({ routes, className }: BundledLineBadgeProps) {
       label={label}
       typeName={primary.typeName}
       color={primary.color}
+      accentColor={sharedOperatorColor(routes)}
       className={['route-badge--bundled', className].filter(Boolean).join(' ')}
       title={label}
       ariaLabel={t('Lines {line}', { line: label })}

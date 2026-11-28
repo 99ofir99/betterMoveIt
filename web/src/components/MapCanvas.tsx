@@ -78,6 +78,11 @@ interface MapCanvasProps {
    * nearest `near` (e.g. the boarding stop) and makes them blink.
    */
   liveFocus?: { key: number; near: LatLon | null } | null;
+  /**
+   * Bumping it centres the map on the user's location above the bottom sheet,
+   * exactly like pressing the locate button (used when the Stations tab opens).
+   */
+  recenterKey?: number;
   /** Vehicles still loading — a pending focus waits instead of giving up. */
   liveFocusLoading?: boolean;
   /** Reports how many buses were spotlighted (0 = none reporting right now). */
@@ -103,6 +108,8 @@ export const BASEMAP_TILE_URL =
 
 class LocateFabControl implements maplibregl.IControl {
   private container?: HTMLDivElement;
+  private button?: HTMLButtonElement;
+  private active = false;
 
   constructor(private readonly onLocate: () => void) {}
 
@@ -119,14 +126,23 @@ class LocateFabControl implements maplibregl.IControl {
       ev.stopPropagation();
       this.onLocate();
     });
+    this.button = el;
+    this.setActive(this.active);
     wrap.appendChild(el);
     this.container = wrap;
     return wrap;
   }
 
+  /** "Following you" look (Moovit fills the button while the map sits on you). */
+  setActive(active: boolean): void {
+    this.active = active;
+    this.button?.classList.toggle('map-locate-fab--active', active);
+  }
+
   onRemove(): void {
     this.container?.remove();
     this.container = undefined;
+    this.button = undefined;
   }
 }
 
@@ -233,6 +249,7 @@ export function MapCanvas({
   showRideStops = false,
   onVehicleClick,
   vehicleRoute = null,
+  recenterKey = 0,
 }: MapCanvasProps) {
   const onVehicleClickRef = useRef(onVehicleClick);
   onVehicleClickRef.current = onVehicleClick;
@@ -270,6 +287,28 @@ export function MapCanvas({
   onLocateRef.current = onLocate;
   onUserPanRef.current = onUserPan;
   headingRef.current = headingDeg;
+  const userLocationRef = useRef(userLocation);
+  userLocationRef.current = userLocation;
+
+  /** Locate-button camera: blue dot in the visible band above the sheet. */
+  const centerOnUserRef = useRef(() => {});
+  centerOnUserRef.current = () => {
+    const m = mapRef.current;
+    if (!m) return;
+    const ll = youMarkerRef.current?.getLngLat();
+    const loc = ll ? { lat: ll.lat, lon: ll.lng } : userLocationRef.current;
+    if (!loc) return;
+    const bearing = headingRef.current;
+    m.easeTo({
+      center: [loc.lon, loc.lat],
+      // Keep the blue dot in the visible band above the half/full sheet.
+      offset: visibleTargetOffset(m.getContainer()),
+      zoom: Math.max(m.getZoom(), 15),
+      bearing: bearing != null && Number.isFinite(bearing) ? bearing : m.getBearing(),
+      duration: 550,
+    });
+    locateControlRef.current?.setActive(true);
+  };
 
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
@@ -293,19 +332,7 @@ export function MapCanvas({
     if (onLocateRef.current) {
       const locate = new LocateFabControl(() => {
         onLocateRef.current?.();
-        const m = mapRef.current;
-        const you = youMarkerRef.current;
-        if (!m || !you) return;
-        const ll = you.getLngLat();
-        const bearing = headingRef.current;
-        m.easeTo({
-          center: [ll.lng, ll.lat],
-          // Keep the blue dot in the visible band above the half/full sheet.
-          offset: visibleTargetOffset(m.getContainer()),
-          zoom: Math.max(m.getZoom(), 15),
-          bearing: bearing != null && Number.isFinite(bearing) ? bearing : m.getBearing(),
-          duration: 550,
-        });
+        centerOnUserRef.current();
       });
       locateControlRef.current = locate;
       map.addControl(locate, 'top-right');
@@ -375,6 +402,7 @@ export function MapCanvas({
     // Detect user-initiated panning (originalEvent is set by touch/mouse, absent on programmatic moves).
     map.on('movestart', (e) => {
       if ((e as unknown as { originalEvent?: Event }).originalEvent) {
+        locateControlRef.current?.setActive(false);
         onUserPanRef.current?.();
       }
     });
@@ -401,17 +429,7 @@ export function MapCanvas({
     if (hasHandler && !existing) {
       const locate = new LocateFabControl(() => {
         onLocateRef.current?.();
-        const you = youMarkerRef.current;
-        if (!you) return;
-        const ll = you.getLngLat();
-        const bearing = headingRef.current;
-        map.easeTo({
-          center: [ll.lng, ll.lat],
-          offset: visibleTargetOffset(map.getContainer()),
-          zoom: Math.max(map.getZoom(), 15),
-          bearing: bearing != null && Number.isFinite(bearing) ? bearing : map.getBearing(),
-          duration: 550,
-        });
+        centerOnUserRef.current();
       });
       locateControlRef.current = locate;
       map.addControl(locate, 'top-right');
@@ -420,6 +438,14 @@ export function MapCanvas({
       locateControlRef.current = null;
     }
   }, [onLocate]);
+
+  // Stations tab opened: centre on you like the locate button. Wait for the
+  // sheet to be laid out so the offset measures the real visible band.
+  useEffect(() => {
+    if (!recenterKey) return;
+    const id = window.setTimeout(() => centerOnUserRef.current(), 120);
+    return () => window.clearTimeout(id);
+  }, [recenterKey]);
 
   // Recenter when the app asks for it (respect bottom sheet / chrome).
   // Skip while fitting a planned route — otherwise destination center fights the path.
@@ -1198,19 +1224,6 @@ export function MapCanvas({
     return () => window.clearTimeout(id);
   }, [vrouteKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Bring a tapped stop into the clear part of the map so its popup isn't under the card.
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map || !pickedV) return;
-    const [ox, oy] = visibleTargetOffset(map.getContainer());
-    map.easeTo({
-      center: [pickedV.lon, pickedV.lat],
-      // A bit below the band's middle: the popup opens above the stop.
-      offset: [ox, oy + 70],
-      duration: 400,
-    });
-  }, [pickedVStop]); // eslint-disable-line react-hooks/exhaustive-deps
-
   // Popup for the tapped stop; its body is React (portal) so it polls live ETAs.
   const popupRef = useRef<maplibregl.Popup | null>(null);
   const [popupEl, setPopupEl] = useState<HTMLDivElement | null>(null);
@@ -1219,6 +1232,19 @@ export function MapCanvas({
   const pickedV = pickedVStop != null ? vehicleRoute?.data.stops[pickedVStop] ?? null : null;
   const popupAt = picked ?? pickedV;
   const popupKey = popupAt ? `${popupAt.lat},${popupAt.lon}` : '';
+  // Bring a tapped stop into the clear part of the map so its popup isn't under the
+  // card or the top bar (route stop dots and a live bus's stops alike).
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !popupAt) return;
+    const [ox, oy] = visibleTargetOffset(map.getContainer());
+    map.easeTo({
+      center: [popupAt.lon, popupAt.lat],
+      // Below the band's middle: the popup opens above the stop.
+      offset: [ox, oy + 90],
+      duration: 400,
+    });
+  }, [popupKey]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const map = mapRef.current;
     popupRef.current?.remove();
@@ -1228,10 +1254,11 @@ export function MapCanvas({
     const el = document.createElement('div');
     const popup = new maplibregl.Popup({
       className: 'ride-stop-popup',
-      closeButton: true,
+      // The card draws its own (bigger, non-overlapping) close button.
+      closeButton: false,
       closeOnClick: false,
       offset: 12,
-      maxWidth: '260px',
+      maxWidth: '280px',
     })
       .setLngLat([popupAt.lon, popupAt.lat])
       .setDOMContent(el)
@@ -1249,15 +1276,34 @@ export function MapCanvas({
     };
   }, [popupKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const closePopup = () => popupRef.current?.remove();
+  // "All arrivals at this stop": close the popup and open the stop's board.
+  const openPopupStop = (s: { id: string; name: string; lat: number; lon: number; code?: string }) =>
+    /^(board|alight)-/.test(s.id)
+      ? undefined
+      : () => {
+          closePopup();
+          onStopClickRef.current({ id: s.id, name: s.name, lat: s.lat, lon: s.lon, code: s.code });
+        };
+
   return (
     <>
       <div ref={containerRef} className="map-canvas" />
       {popupEl && picked && pickedLeg?.mode === 'transit'
-        ? createPortal(<RideStopPopup leg={pickedLeg} stop={picked} />, popupEl)
+        ? createPortal(
+            <RideStopPopup leg={pickedLeg} stop={picked} onClose={closePopup} onOpenStop={openPopupStop(picked)} />,
+            popupEl,
+          )
         : null}
       {popupEl && !picked && pickedV && vehicleRoute
         ? createPortal(
-            <VehicleStopPopup route={vehicleRoute.data} stop={pickedV} vehicleId={vehicleRoute.vehicleId} />,
+            <VehicleStopPopup
+              route={vehicleRoute.data}
+              stop={pickedV}
+              vehicleId={vehicleRoute.vehicleId}
+              onClose={closePopup}
+              onOpenStop={openPopupStop(pickedV)}
+            />,
             popupEl,
           )
         : null}

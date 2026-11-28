@@ -7,24 +7,31 @@ import { useMemo } from 'react';
 import type { VehicleRouteResponse } from '../../types';
 import { useStopDepartures } from '../trip/useStopDepartures';
 import {
+  accuracyCaption,
+  confidenceClass,
   formatEtaLabel,
   isLiveConfidence,
   resolveConfidence,
   resolveSource,
 } from '../../lib/arrivalAccuracy';
-import { contrastText, formatClock12h, routeColor, secondsSinceLocalMidnight } from '../../lib/format';
+import { formatClock12h, routeColor, secondsSinceLocalMidnight } from '../../lib/format';
 import { railTrainNumber } from '../../lib/railLabel';
 import { ArrivalEta } from '../shared/ArrivalEta';
 import { t } from '../../lib/i18n';
+import { StopPopupCard, StopPopupEta } from './StopPopupCard';
 
 export function VehicleStopPopup({
   route,
   stop,
   vehicleId,
+  onClose,
+  onOpenStop,
 }: {
   route: VehicleRouteResponse;
   stop: VehicleRouteResponse['stops'][number];
   vehicleId: string;
+  onClose: () => void;
+  onOpenStop?: () => void;
 }) {
   const board = useStopDepartures(stop.passed ? null : stop.id);
   const pick = useMemo(() => {
@@ -38,44 +45,56 @@ export function VehicleStopPopup({
   }, [board, route.lineId, route.line.shortName, route.headsign, vehicleId]);
 
   const bg = routeColor(route.line.color, route.line.typeName);
-  const dir = typeof document !== 'undefined' ? document.documentElement.dir || 'ltr' : 'ltr';
   const next = pick.next;
   const confidence = resolveConfidence(next);
   const live = isLiveConfidence(confidence);
+  const source = resolveSource(next);
 
-  return (
-    <div className="ride-stop-pop" dir={dir}>
-      <div className="ride-stop-pop__name" dir="auto">
-        {stop.name}
-      </div>
-      <div className="ride-stop-pop__line">
-        <span className="ride-stop-pop__chip" style={{ background: bg, color: contrastText(bg) }}>
-          {railTrainNumber(route.line, route.headsign)}
-        </span>
-        {route.headsign ? <span dir="auto">{t('To {place}', { place: route.headsign })}</span> : null}
-      </div>
-      {stop.passed ? (
-        <div className="ride-stop-pop__clock">{t('This bus already passed this stop')}</div>
-      ) : next ? (
-        <>
+  let body;
+  if (stop.passed) {
+    body = <div className="stop-pop__note">{t('This bus already passed this stop')}</div>;
+  } else if (next) {
+    const mins = Math.max(0, next.minutes);
+    const clock = live
+      ? formatClock12h((secondsSinceLocalMidnight() + mins * 60) % 86400)
+      : formatClock12h(next.departure);
+    body = (
+      <StopPopupEta
+        badge={
           <ArrivalEta
             variant="pill"
             size="lg"
             confidence={confidence}
-            source={resolveSource(next)}
-            label={formatEtaLabel(Math.max(0, next.minutes), { departureSec: next.departure })}
-            caption={live}
+            source={source}
+            label={formatEtaLabel(mins, { departureSec: next.departure })}
           />
-          <div className="ride-stop-pop__clock">
-            {live
-              ? t('Expected at {time}', { time: formatClock12h((secondsSinceLocalMidnight() + Math.max(0, next.minutes) * 60) % 86400) })
-              : t('Scheduled at {time}', { time: formatClock12h(next.departure) })}
-            {!pick.thisBus && live ? ` · ${t('next bus of this line')}` : ''}
-          </div>
-        </>
-      ) : (
-        <div className="ride-stop-pop__clock">{t('Loading arrival time…')}</div>
-      )}
-    </div>
+        }
+        clock={mins <= 60 ? clock : undefined}
+        note={
+          <>
+            <span className={`arr-eta__caption ${confidenceClass(confidence)}`}>{accuracyCaption(confidence, source)}</span>
+            {!pick.thisBus ? <span className="stop-pop__sub">{t('next bus of this line')}</span> : null}
+          </>
+        }
+      />
+    );
+  } else {
+    body = <div className="stop-pop__note stop-pop__loading">{t('Loading arrival time…')}</div>;
+  }
+
+  return (
+    <StopPopupCard
+      name={stop.name}
+      code={stop.code}
+      lineColor={bg}
+      typeName={route.line.typeName}
+      lineLabel={railTrainNumber(route.line, route.headsign)}
+      headsign={route.headsign}
+      tag={stop.passed ? 'passed' : null}
+      onClose={onClose}
+      onOpenStop={onOpenStop}
+    >
+      {body}
+    </StopPopupCard>
   );
 }
