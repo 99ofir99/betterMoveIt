@@ -28,7 +28,19 @@ import { useBackTrap } from "./lib/useBackTrap";
 import { useCompactOnScroll } from "./lib/useCompactOnScroll";
 import { DepartAtSheet, type DepartAtAction } from "./components/results/DepartAtSheet";
 import { DirectionsSheet } from "./components/directions/DirectionsSheet";
-import { formatClock12h, secondsSinceLocalMidnight } from "./lib/format";
+import { formatClock12h, israelClock, secondsSinceLocalMidnight } from "./lib/format";
+import {
+  absSeconds,
+  hasTransitJourney,
+  shiftAttempts,
+  fromAbsSeconds,
+  journeyDepartAbs,
+  pickShifted,
+  shiftSearchStart,
+  type ShiftDir,
+} from "./lib/shiftPlan";
+import { ShiftStrip } from "./components/directions/ShiftStrip";
+import { dayOffsetOf, departureDayLabel } from "./lib/journeyStale";
 import { DraggableSheet } from "./components/sheet/DraggableSheet";
 import type { SheetSnap } from "./components/sheet/types";
 import { useFrequentDestination } from "./lib/useFrequentDestination";
@@ -245,8 +257,14 @@ export default function App() {
   const primaryJourneys = useMemo(() => journeys.map((c) => c.journey), [journeys]);
   const tripInsights = useMemo(() => computeTripInsights(primaryJourneys), [primaryJourneys]);
   const prefsBadgeCount = (sortMode !== "fastest" ? 1 : 0) + countDisabledTransport(transportPrefs);
+  /**
+   * The exact trip Earlier / Later landed on. A results card bundles several
+   * departures of the same route and shows only one, so the card alone can't
+   * say which departure Directions is showing. Cleared on a new search or a card tap.
+   */
+  const [shiftedJourney, setShiftedJourney] = useState<Journey | null>(null);
   const activeJourney: Journey | null =
-    journeys[state.selectedJourney]?.journey ?? journeys[0]?.journey ?? null;
+    shiftedJourney ?? journeys[state.selectedJourney]?.journey ?? journeys[0]?.journey ?? null;
   const mapJourney = activeTab === "directions" ? activeJourney : null;
   // On a route, drop the generic "stops around you" dots; keep the first line's stops.
   const mapStops = useMemo(() => journeyNearbyStops(mapJourney, nearbyStops), [mapJourney, nearbyStops]);
@@ -300,7 +318,6 @@ export default function App() {
     ],
   );
   // Put the buses physically on the drawn line (and drop other variants of a journey line).
-  const mapJourney = activeTab === "directions" ? activeJourney : null;
   const legShapes = useLegShapes(mapJourney);
   const approachLines = useMemo(
     () => legShapes.map((s) => s.approach).filter((c) => c.length >= 2),
@@ -737,17 +754,70 @@ export default function App() {
     setMapUserPanned(false);
   }, [endTrip]);
 
-  const shiftPlanByMinutes = useCallback(
-    (deltaMin: number) => {
-      if (!activeJourney) return;
-      const daySec = (((activeJourney.departSeconds + deltaMin * 60) % 86400) + 86400) % 86400;
-      const h = Math.floor(daySec / 3600);
-      const m = Math.floor((daySec % 3600) / 60);
-      const time = `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
-      void state.planTrip(undefined, undefined, { leaveAt: time });
+  /**
+   * Earlier / Later: page to the trip before / after the one shown (or, with no
+   * trips listed, before / after the searched time), keeping Directions open.
+   * See lib/shiftPlan.ts for why Earlier searches back and then picks.
+   */
+  const pendingShiftRef = useRef<{ dir: ShiftDir; baseAbs: number; attempt: number } | null>(null);
+  const shiftBaseAbs = useCallback((): number => {
+    const today = israelClock();
+    if (activeJourney) {
+      return journeyDepartAbs(activeJourney, state.when === "leave" ? state.planDate : today.isoDate);
+    }
+    if (state.when === "leave" && state.departTime) {
+      const [h, m] = state.departTime.split(":").map(Number);
+      return absSeconds(state.planDate, h * 3600 + m * 60);
+    }
+    return absSeconds(today.isoDate, today.seconds);
+  }, [activeJourney, state.when, state.planDate, state.departTime]);
+
+  const runShift = useCallback(
+    (dir: ShiftDir, baseAbs: number, attempt: number) => {
+      pendingShiftRef.current = { dir, baseAbs, attempt };
+      const { date, time } = fromAbsSeconds(shiftSearchStart(baseAbs, dir, attempt));
+      void state.planTrip(undefined, undefined, {
+        leaveAt: time,
+        leaveDate: date,
+        // Keep the shown trip on screen while the next page loads.
+        seed: activeJourney ? [activeJourney] : undefined,
+      });
     },
     [activeJourney, state],
   );
+
+  const shiftPlan = useCallback(
+    (dir: ShiftDir) => runShift(dir, shiftBaseAbs(), 0),
+    [runShift, shiftBaseAbs],
+  );
+
+  // Once the shifted plan lands, show the trip just before / after the old one.
+  useEffect(() => {
+    if (state.plan.loading) return;
+    const pending = pendingShiftRef.current;
+    if (!pending) {
+      setShiftedJourney(null);
+      return;
+    }
+    const idx = pickShifted(rankedJourneys, pending.baseAbs, pending.dir, state.planDate);
+    if (idx < 0 && !state.plan.error && pending.attempt + 1 < shiftAttempts(pending.dir)) {
+      // Nothing before / after it there (the same trip again, or only walking at
+      // night): look further back / ahead.
+      runShift(pending.dir, pending.baseAbs, pending.attempt + 1);
+      return;
+    }
+    pendingShiftRef.current = null;
+    if (idx < 0) {
+      // No trip there: show the results with the Earlier / Later strip to go on from.
+      setShiftedJourney(null);
+      setShowJourneyDetail(false);
+      return;
+    }
+    setShiftedJourney(rankedJourneys[idx]);
+    const card = journeys.findIndex((c) => c.sourceIndices.includes(idx));
+    if (card >= 0) state.setSelectedJourney(card);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.plan.loading, rankedJourneys]);
 
   const shareTrip = useCallback(async () => {
     if (!activeJourney || !state.from || !state.to) return;
@@ -766,6 +836,14 @@ export default function App() {
     if (state.departTime) return t("Depart at {time}", { time: state.departTime });
     return t("Depart at");
   }, [state.when, state.departTime, state.arriveByTime, locale]);
+
+  /** Searched time (with its day when not today) for the empty-results Earlier/Later strip. */
+  const emptyShiftLabel = useMemo(() => {
+    if (state.when !== "leave" || !state.departTime) return departLabel;
+    const [h, m] = state.departTime.split(":").map(Number);
+    const day = departureDayLabel(h * 3600 + m * 60, dayOffsetOf({ serviceDate: state.planDate }));
+    return day ? `${day} ${state.departTime}` : state.departTime;
+  }, [departLabel, state.when, state.departTime, state.planDate]);
 
   const handleDepartAction = useCallback(
     (action: DepartAtAction) => {
@@ -1227,8 +1305,8 @@ export default function App() {
                 journeys[state.selectedJourney]?.transitAlternatives ??
                 journeys[0]?.transitAlternatives
               }
-              onEarlier={() => shiftPlanByMinutes(-20)}
-              onLater={() => shiftPlanByMinutes(20)}
+              onEarlier={() => shiftPlan(-1)}
+              onLater={() => shiftPlan(1)}
               onStartTrip={handleStartTrip}
               onToggleLiveBuses={
                 journeyHasLiveTrackableLeg(activeJourney) ? handleDirectionsLive : undefined
@@ -1335,6 +1413,22 @@ export default function App() {
                 onChangeDestination={() => openSearch("to")}
               />
             )}
+            {/* No trips at this hour: keep paging earlier / later from here. */}
+            {!state.plan.loading &&
+              !hasTransitJourney(primaryJourneys) &&
+              !state.plan.error &&
+              state.plan.reason !== "same_place" &&
+              state.plan.reason !== "no_stops_nearby" &&
+              state.from &&
+              state.to && (
+                <div className="results-empty__shift">
+                  <ShiftStrip
+                    label={emptyShiftLabel}
+                    onEarlier={() => shiftPlan(-1)}
+                    onLater={() => shiftPlan(1)}
+                  />
+                </div>
+              )}
             {state.plan.error && journeys.length > 0 && (
               <p className="error-text">{state.plan.error}</p>
             )}
@@ -1354,6 +1448,7 @@ export default function App() {
                 flash={flashJourney}
                 departNow={state.when === "now"}
                 onSelect={(i) => {
+                  setShiftedJourney(null);
                   state.setSelectedJourney(i);
                   setDetailSnap("peek");
                   setJourneyFitKey((k) => k + 1);

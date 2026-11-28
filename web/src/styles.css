@@ -10814,3 +10814,13 @@ button.home-card-dots__dot {
 .save-place__name { display: flex; flex-direction: column; }
 .save-place__name .fav-row__input { margin-top: 2px; }
 .save-place__actions { display: flex; gap: 8px; margin-top: 14px; }
+
+/* Empty results: Earlier / Later strip under the "No route found" card. */
+.results-empty__shift {
+  margin: 12px 0 0;
+}
+.results-empty__shift .directions__shift {
+  margin: 0;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+}
