@@ -25,7 +25,7 @@ import {
 } from '../shared/icons';
 import { ArrivalStatusIcon } from '../shared/ArrivalEta';
 import { t } from '../../lib/i18n';
-import { formatClock } from '../../lib/format';
+import { formatClock, isTonightAfterMidnight } from '../../lib/format';
 import { previewLegs } from '../../lib/previewLegs';
 import { operatorColor } from '../../lib/operatorColor';
 
@@ -113,7 +113,9 @@ export function FrequentDestinationCard({ dest, onTap, onPickTime, onLiveBoardin
   const leaveLabel =
     leavesInMin != null
       ? leavesTomorrow && leavesDepartureSec != null
-        ? t('Tomorrow {time}', { time: formatClock(leavesDepartureSec) })
+        ? isTonightAfterMidnight(leavesDepartureSec, leavesInMin * 60)
+          ? formatClock(leavesDepartureSec)
+          : t('Tomorrow {time}', { time: formatClock(leavesDepartureSec) })
         : farDay && leavesDepartureSec != null
           ? `${farDay} ${formatClock(leavesDepartureSec)}`
           : formatEtaLabel(leavesInMin, { departureSec: leavesDepartureSec ?? undefined })

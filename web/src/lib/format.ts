@@ -75,9 +75,27 @@ export function secondsSinceLocalMidnight(d = new Date()): number {
   return israelClock(d).seconds;
 }
 
-/** A departure `minutes` from now falls after midnight in Israel (i.e. tomorrow). */
+/**
+ * Night times just after midnight read as "tonight", not "tomorrow": "Tomorrow 00:29"
+ * seen at 23:30 confuses people (user feedback). A time from midnight up to this
+ * clock, less than {@link TONIGHT_MAX_AHEAD_SEC} away, gets no day word.
+ */
+export const TONIGHT_END_SEC = 5 * 3600;
+const TONIGHT_MAX_AHEAD_SEC = 12 * 3600;
+
+/** True for a next-day clock time that people still call "tonight" (00:00–04:59, soon). */
+export function isTonightAfterMidnight(depSec: number, aheadSec: number): boolean {
+  const clock = ((depSec % 86400) + 86400) % 86400;
+  return clock < TONIGHT_END_SEC && aheadSec < TONIGHT_MAX_AHEAD_SEC;
+}
+
+/**
+ * A departure `minutes` from now is tomorrow in Israel and should say so ("Tomorrow
+ * 06:10"). Times shortly after midnight do not: they are tonight's buses.
+ */
 export function departsTomorrow(minutes: number, nowSec = secondsSinceLocalMidnight()): boolean {
-  return nowSec + Math.max(0, minutes) * 60 >= 86400;
+  const at = nowSec + Math.max(0, minutes) * 60;
+  return at >= 86400 && !isTonightAfterMidnight(at, at - nowSec);
 }
 
 /** How far in the past a departure still reads as "just left" rather than tomorrow. */

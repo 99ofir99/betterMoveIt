@@ -177,7 +177,13 @@ function JourneyCardFooter({
           const minMinutes = planned.nextDay
             ? 0
             : Math.max(0, planned.minutes - PLANNED_TRIP_SLACK_MIN);
-          const fromBoard = leaveEtasFromBoard(board.departures, altRoutes, 3, minMinutes);
+          const fromBoard = leaveEtasFromBoard(
+            board.departures,
+            altRoutes,
+            3,
+            minMinutes,
+            firstTransit.tripIndex
+          );
           if (fromBoard.length > 0) {
             setEtas(fromBoard);
             return;
