@@ -41,8 +41,15 @@ interface DragSession {
 }
 
 function isInteractive(target: EventTarget | null): boolean {
-  const el = target as Element | null;
-  return Boolean(el?.closest('button, a, input, select, textarea, summary, [role="button"]'));
+  const el =
+    target instanceof Element
+      ? target
+      : target instanceof Node
+        ? target.parentElement
+        : null;
+  return Boolean(
+    el?.closest('button, a, input, select, textarea, summary, [role="button"]'),
+  );
 }
 
 function isRtl(el: Element): boolean {

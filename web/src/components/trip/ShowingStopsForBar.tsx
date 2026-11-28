@@ -3,6 +3,7 @@
  * (and get-off alerts) currently follow.
  */
 
+import { useRef, type PointerEvent as ReactPointerEvent } from 'react';
 import { BundledLineBadge } from '../common/BundledLineBadge';
 import { SwipeRail } from '../common/SwipeRail';
 import type { ShowingStopsForBarProps } from './types';
@@ -13,6 +14,17 @@ export function ShowingStopsForBar({
   headsign,
   onSwitch,
 }: ShowingStopsForBarProps) {
+  // Touch: open on pointerdown so sheet/pager ancestors can't swallow the
+  // synthesized click. Keyboard still uses click (detail === 0).
+  const openedByPointerRef = useRef(false);
+
+  const handlePointerDown = (e: ReactPointerEvent<HTMLButtonElement>) => {
+    e.stopPropagation();
+    if (e.button !== 0 || !onSwitch) return;
+    openedByPointerRef.current = true;
+    onSwitch();
+  };
+
   return (
     <div className="ld-ride__line-block ld-wait-stack__showing">
       <div className="ld-ride__line-head">
@@ -21,7 +33,16 @@ export function ShowingStopsForBar({
           <button
             type="button"
             className="ld-ride__change ld-ride__change--active"
-            onClick={onSwitch}
+            onPointerDown={handlePointerDown}
+            onClick={(e) => {
+              e.stopPropagation();
+              if (openedByPointerRef.current) {
+                openedByPointerRef.current = false;
+                e.preventDefault();
+                return;
+              }
+              onSwitch();
+            }}
             aria-label={t("Switch line")}
           >
             {t("Switch")}

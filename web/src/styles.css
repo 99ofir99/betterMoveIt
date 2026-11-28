@@ -6986,12 +6986,14 @@ button.ld-option {
   box-shadow: 0 0 0 3px rgba(46, 196, 182, 0.22);
 }
 
-.ld-ride__chrome {
+/* Drag affordance lives on [data-sheet-drag] children (hero / hint), not the
+   Switch row — touch-action:none on the wrapper ate the first Switch tap. */
+.ld-ride__chrome > [data-sheet-drag] {
   touch-action: none;
   cursor: grab;
 }
 
-.is-sheet-dragging .ld-ride__chrome {
+.is-sheet-dragging .ld-ride__chrome > [data-sheet-drag] {
   cursor: grabbing;
 }
 
@@ -9266,8 +9268,13 @@ button.ld-option {
   text-underline-offset: 2px;
   border: none;
   background: none;
-  padding: 0;
+  padding: 4px 2px;
+  margin: -4px -2px;
   font: inherit;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  position: relative;
+  z-index: 2;
 }
 
 .ld-ride__change--inactive {

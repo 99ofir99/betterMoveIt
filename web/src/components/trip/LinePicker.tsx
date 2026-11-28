@@ -3,7 +3,7 @@
  * Rendered as an overlay inside .ld-shell when the user taps "Change" in
  * TransitRideCard. Visually matches Moovit's line-picker bottom sheet.
  */
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { formatRailFinalCity } from '../../lib/lineCategory';
 import { isHeavyRailRoute, railTrainNumber } from '../../lib/railLabel';
 import { useAnimatedClose } from '../../lib/useAnimatedClose';
@@ -19,16 +19,25 @@ export interface LinePickerProps {
   onClose: () => void;
 }
 
+/** Ignore backdrop dismiss from the same tap that opened the picker. */
+const OPEN_GUARD_MS = 400;
+
 export function LinePicker({ alternatives, onPick, onClose }: LinePickerProps) {
   const afterCloseRef = useRef<() => void>(() => onClose());
+  const openedAtRef = useRef(0);
   const { closing, requestClose, closeClassName } = useAnimatedClose(() => {
     afterCloseRef.current();
   });
+
+  useEffect(() => {
+    openedAtRef.current = Date.now();
+  }, []);
 
   if (alternatives.length === 0) return null;
 
   const beginClose = () => {
     if (closing) return;
+    if (Date.now() - openedAtRef.current < OPEN_GUARD_MS) return;
     afterCloseRef.current = () => onClose();
     requestClose();
   };
@@ -44,6 +53,7 @@ export function LinePicker({ alternatives, onPick, onClose }: LinePickerProps) {
       className={`ld-line-picker-backdrop ${closeClassName}`.trim()}
       role="presentation"
       onClick={beginClose}
+      onPointerDown={(e) => e.stopPropagation()}
     >
       <div
         className="ld-line-picker"
@@ -51,6 +61,7 @@ export function LinePicker({ alternatives, onPick, onClose }: LinePickerProps) {
         aria-modal="true"
         aria-label={t('Choose your line')}
         onClick={(e) => e.stopPropagation()}
+        onPointerDown={(e) => e.stopPropagation()}
       >
         <div className="ld-line-picker__header">
           <span className="ld-line-picker__title">{t('What line are you on?')}</span>
@@ -59,6 +70,7 @@ export function LinePicker({ alternatives, onPick, onClose }: LinePickerProps) {
             className="ld-line-picker__close"
             aria-label={t('Close line picker')}
             onClick={beginClose}
+            onPointerDown={(e) => e.stopPropagation()}
           >
             <Icon name="close" size={18} />
           </button>
