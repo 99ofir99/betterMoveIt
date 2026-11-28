@@ -296,6 +296,8 @@ export const HE: Record<string, string> = {
   Settings: 'הגדרות',
   Share: 'שיתוף',
   'Share trip': 'שיתוף נסיעה',
+  'These trips leave {day}. Taller bar = shorter trip.': 'הנסיעות האלה יוצאות {day}. עמודה גבוהה יותר = נסיעה קצרה יותר.',
+  'Change departure time: {when}': 'שינוי שעת היציאה: {when}',
   'Shorter trips are taller. Leave around the highlighted bar.': 'עמודה גבוהה יותר = נסיעה קצרה יותר. כדאי לצאת סביב העמודה המסומנת.',
   'Show 1 more option': 'הצגת אפשרות נוספת',
   'Show arrival accuracy for next arrivals': 'הצגת דיוק ההגעות הבאות',

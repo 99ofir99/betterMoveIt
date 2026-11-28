@@ -15,9 +15,12 @@ function defaultTimeValue(): string {
   return `${String(Math.floor(sec / 3600)).padStart(2, '0')}:${String(Math.floor((sec % 3600) / 60)).padStart(2, '0')}`;
 }
 
-export function DepartTimeForm({ mode, onModeChange, onBack, onApply }: DepartTimeFormProps) {
-  const [time, setTime] = useState(defaultTimeValue);
-  const [date, setDate] = useState(todayIso);
+export function DepartTimeForm({ mode, onModeChange, onBack, onApply, initial, onNow }: DepartTimeFormProps) {
+  const [time, setTime] = useState(() => initial?.time || defaultTimeValue());
+  // A searched date already in the past (app left open overnight) falls back to today.
+  const [date, setDate] = useState(() =>
+    initial?.date && initial.date >= todayIso() ? initial.date : todayIso()
+  );
 
   return (
     <>
@@ -57,9 +60,15 @@ export function DepartTimeForm({ mode, onModeChange, onBack, onApply }: DepartTi
         </label>
       </div>
       <div className="depart-sheet__form-actions">
-        <button type="button" className="depart-sheet__secondary" onClick={onBack}>
-          {t("Back")}
-        </button>
+        {onNow ? (
+          <button type="button" className="depart-sheet__secondary" onClick={onNow}>
+            {t("Leave now")}
+          </button>
+        ) : (
+          <button type="button" className="depart-sheet__secondary" onClick={onBack}>
+            {t("Back")}
+          </button>
+        )}
         <button
           type="button"
           className="depart-sheet__primary"

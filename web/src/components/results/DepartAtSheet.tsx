@@ -24,7 +24,7 @@ const MENU_ITEMS: MenuItem[] = [
   { label: '+15 min', action: { type: 'plus15' } },
 ];
 
-export function DepartAtSheet({ onClose, onSelect, startMode }: DepartAtSheetProps) {
+export function DepartAtSheet({ onClose, onSelect, startMode, initial, showNow }: DepartAtSheetProps) {
   const [mode, setMode] = useState<DepartSheetMode>(startMode ?? 'menu');
   const drag = useDragToDismiss(onClose);
 
@@ -68,6 +68,15 @@ export function DepartAtSheet({ onClose, onSelect, startMode }: DepartAtSheetPro
         ) : (
           <DepartTimeForm
             mode={mode}
+            initial={initial}
+            onNow={
+              showNow
+                ? () => {
+                    onSelect({ type: 'now' });
+                    onClose();
+                  }
+                : undefined
+            }
             // Opened straight on the form (home card clock): depart/arrive toggle, Back closes.
             onModeChange={startMode ? setMode : undefined}
             onBack={() => (startMode ? onClose() : setMode('menu'))}

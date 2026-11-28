@@ -3,6 +3,7 @@
 import type { Journey } from '../types';
 import type { BestTimeBar } from '../components/results/types';
 import { formatClock } from './format';
+import { journeyDayLabel } from './journeyStale';
 
 const MAX_BARS = 6;
 const MIN_BAR_HEIGHT = 0.35;
@@ -38,5 +39,6 @@ export function computeBestTimeBars(journeys: readonly Journey[]): BestTimeBar[]
     durationMin: Math.round(j.durationSec / 60),
     height: MIN_BAR_HEIGHT + (1 - MIN_BAR_HEIGHT) * (shortest / Math.max(j.durationSec, 1)),
     isBest: j.departSeconds === bestDepart,
+    day: journeyDayLabel(j),
   }));
 }

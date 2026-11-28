@@ -1,4 +1,5 @@
 import { Icon } from '../icons/Icon';
+import { ClockIcon } from '../icons';
 import type { ResultsToolbarProps, SortChip } from './types';
 import { t } from '../../lib/i18n';
 
@@ -28,6 +29,7 @@ export function ResultsToolbar({
           className="results-toolbar__pill results-toolbar__pill--depart"
           onClick={onOpenDepartSheet}
         >
+          <ClockIcon size={16} className="results-toolbar__clock" />
           <span className="results-toolbar__pill-label">{departLabel}</span>
           <Icon name="expand-more" size={18} className="results-toolbar__chevron" />
         </button>

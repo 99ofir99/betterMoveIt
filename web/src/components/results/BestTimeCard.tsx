@@ -9,11 +9,17 @@ import { t } from '../../lib/i18n';
 export function BestTimeCard({ journeys, onDismiss }: BestTimeCardProps) {
   const bars = useMemo(() => computeBestTimeBars(journeys), [journeys]);
   if (bars.length < 2) return null;
+  // Late at night the bars are tomorrow morning's trips: say so, once in the title
+  // when they share a day, else under each time that is not today.
+  const sharedDay = bars.every((b) => b.day === bars[0].day) ? bars[0].day : '';
 
   return (
     <section className="best-time-card" aria-label={t("Best time to leave")}>
       <header className="best-time-card__head">
-        <h2 className="best-time-card__title">{t("Find the best time to leave")}</h2>
+        <h2 className="best-time-card__title">
+          {t("Find the best time to leave")}
+          {sharedDay ? <span className="best-time-card__day">{sharedDay}</span> : null}
+        </h2>
         <button
           type="button"
           className="best-time-card__dismiss"
@@ -23,7 +29,11 @@ export function BestTimeCard({ journeys, onDismiss }: BestTimeCardProps) {
           <Icon name="close" size={18} />
         </button>
       </header>
-      <p className="best-time-card__caption">{t("Shorter trips are taller. Leave around the highlighted bar.")}</p>
+      <p className="best-time-card__caption">
+        {sharedDay
+          ? t("These trips leave {day}. Taller bar = shorter trip.", { day: sharedDay })
+          : t("Shorter trips are taller. Leave around the highlighted bar.")}
+      </p>
       <ul className="best-time-card__chart">
         {bars.map((bar) => (
           <li
@@ -35,7 +45,10 @@ export function BestTimeCard({ journeys, onDismiss }: BestTimeCardProps) {
             <span className="best-time-card__track">
               <span className="best-time-card__bar" style={{ height: `${Math.round(bar.height * 100)}%` }} />
             </span>
-            <span className="best-time-card__label">{bar.label}</span>
+            <span className="best-time-card__label">
+              {bar.label}
+              {!sharedDay && bar.day ? <span className="best-time-card__bar-day">{bar.day}</span> : null}
+            </span>
           </li>
         ))}
       </ul>

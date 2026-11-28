@@ -56,6 +56,7 @@ import { computeTripInsights } from "./lib/tripInsights";
 import { countDisabledTransport } from "./lib/transportMode";
 import { BestTimeCard } from "./components/results/BestTimeCard";
 import { Icon } from "./components/icons/Icon";
+import { ClockIcon } from "./components/icons";
 import { useServiceAlerts } from "./lib/useServiceAlerts";
 import { useVehicles } from "./lib/useVehicles";
 import { useLegShapes } from "./lib/useLegShapes";
@@ -1507,20 +1508,32 @@ export default function App() {
               />
             </div>
             <div className={`results-sticky${resultsCompact ? " is-compact" : ""}`}>
-              <button
-                type="button"
-                className="results-sticky__summary"
-                tabIndex={resultsCompact ? 0 : -1}
-                aria-hidden={!resultsCompact}
-                onClick={() => resultsRef.current?.closest(".sheet")?.scrollTo({ top: 0, behavior: "smooth" })}
-              >
-                <span className="results-sticky__route" dir="auto">
+              {/* Collapsed header: tap the route to scroll back up; tap the time
+                  pill to change when to leave (or arrive), like Moovit. */}
+              <div className="results-sticky__summary" aria-hidden={!resultsCompact}>
+                <button
+                  type="button"
+                  className="results-sticky__route"
+                  dir="auto"
+                  tabIndex={resultsCompact ? 0 : -1}
+                  onClick={() => resultsRef.current?.closest(".sheet")?.scrollTo({ top: 0, behavior: "smooth" })}
+                >
                   {fromIsCurrentLocation ? t("Current location") : displayPlaceLabel(state.from?.label)}
                   {" ← "}
                   {displayPlaceLabel(state.to?.label)}
-                </span>
-                <span className="results-sticky__when">{departLabel}</span>
-              </button>
+                </button>
+                <button
+                  type="button"
+                  className="results-sticky__when"
+                  tabIndex={resultsCompact ? 0 : -1}
+                  aria-label={t("Change departure time: {when}", { when: departLabel })}
+                  onClick={() => setShowDepartSheet(true)}
+                >
+                  <ClockIcon size={14} />
+                  <span>{departLabel}</span>
+                  <Icon name="expand-more" size={16} />
+                </button>
+              </div>
               <ResultsToolbar
                 part="chips"
                 departLabel={departLabel}
@@ -1786,7 +1799,21 @@ export default function App() {
       )}
 
       {showDepartSheet && (
-        <DepartAtSheet onClose={() => setShowDepartSheet(false)} onSelect={handleDepartAction} />
+        <DepartAtSheet
+          onClose={() => setShowDepartSheet(false)}
+          onSelect={handleDepartAction}
+          // Straight to the time form with a Depart at / Arrive by switch and a
+          // "Leave now" button — the same form the home card's clock opens.
+          startMode={state.arriveByTime ? "arrive" : "depart"}
+          showNow
+          initial={
+            state.arriveByTime
+              ? { time: state.arriveByTime, date: state.planDate }
+              : state.when === "leave" && state.departTime
+                ? { time: state.departTime, date: state.planDate }
+                : undefined
+          }
+        />
       )}
 
       {showTripConfirm && (

@@ -34,7 +34,15 @@ export function useCompactOnScroll(
     };
     el.addEventListener('scroll', onScroll, { passive: true });
     onScroll();
-    return () => el.removeEventListener('scroll', onScroll);
+    // The browser can move scrollTop without a scroll event (content shrinks while
+    // new results load and the old offset is clamped), leaving the header stuck in
+    // its compact state at the top. Re-check whenever the content changes size.
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(onScroll) : null;
+    if (ro && ref.current) ro.observe(ref.current);
+    return () => {
+      el.removeEventListener('scroll', onScroll);
+      ro?.disconnect();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- threshold reads refs
   }, [ref, active, scroller]);
   return compact;

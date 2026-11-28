@@ -68,6 +68,8 @@ export interface BestTimeBar {
   /** 0–1, taller = shorter trip. */
   height: number;
   isBest: boolean;
+  /** Day word for this departure ("Tomorrow", a weekday) or '' for today. */
+  day: string;
 }
 
 export interface BestTimeCardProps {
@@ -89,6 +91,10 @@ export interface DepartAtSheetProps {
   onSelect: (action: DepartAtAction) => void;
   /** Open on a time form instead of the menu (home card clock chip). */
   startMode?: Exclude<DepartSheetMode, 'menu'>;
+  /** Prefill the time form with the time already searched (HH:MM, YYYY-MM-DD). */
+  initial?: { time?: string; date?: string };
+  /** Offer a "Leave now" button on the form (results screen). */
+  showNow?: boolean;
 }
 
 export type DepartSheetMode = 'menu' | 'depart' | 'arrive';
@@ -99,4 +105,7 @@ export interface DepartTimeFormProps {
   onModeChange?: (mode: Exclude<DepartSheetMode, 'menu'>) => void;
   onBack: () => void;
   onApply: (action: DepartAtAction) => void;
+  initial?: { time?: string; date?: string };
+  /** When set, a "Leave now" button replaces Back (results screen). */
+  onNow?: () => void;
 }
