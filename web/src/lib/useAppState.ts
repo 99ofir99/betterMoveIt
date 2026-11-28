@@ -58,6 +58,18 @@ export function planDateToApi(isoDate: string): string {
   return isoDate.replace(/-/g, '');
 }
 
+/**
+ * Planner response → the journeys the results list shows: service day / tomorrow
+ * stamps, straight walk endpoints, duplicates merged, timings normalised.
+ */
+export function preparePlanJourneys(res: PlanResponse, o: LatLon, d: LatLon): Journey[] {
+  let list = res.journeys;
+  if (res.serviceDate) list = tagServiceDate(list, res.serviceDate);
+  if (res.nextDay) list = markNextDay(list);
+  for (const journey of list) fillWalkEndpoints(journey, o, d);
+  return normalizeJourneys(dedupeJourneys(list));
+}
+
 export function useAppState(opts?: { watchLocation?: boolean }) {
   const watchLocation = opts?.watchLocation !== false;
   const [panel, setPanel] = useState<Panel>('plan');
@@ -412,6 +424,24 @@ export function useAppState(opts?: { watchLocation?: boolean }) {
     setPanel('plan');
   }, []);
 
+  /**
+   * Show a plan fetched elsewhere (Earlier / Later found it ahead of time) as if
+   * it had been searched for "leave at {leaveAt} on {leaveDate}".
+   */
+  const adoptPlan = useCallback(
+    (journeys: Journey[], at: { leaveAt: string; leaveDate: string; reason?: string }) => {
+      requestRef.current?.abort();
+      setWhen('leave');
+      setDepartTime(at.leaveAt);
+      setPlanDate(at.leaveDate);
+      setArriveByTime(null);
+      setPlan({ journeys, loading: false, error: null, elapsedMs: null, reason: at.reason });
+      setPanel('journeys');
+      setSelectedJourney(0);
+    },
+    []
+  );
+
   /** Clear destination and results — full reset toward a new trip. */
   const clearDestination = useCallback(() => {
     requestRef.current?.abort();
@@ -454,6 +484,7 @@ export function useAppState(opts?: { watchLocation?: boolean }) {
       clearStop,
       resetPlan,
       clearDestination,
+      adoptPlan,
     }),
     [
       panel,
@@ -480,6 +511,7 @@ export function useAppState(opts?: { watchLocation?: boolean }) {
       clearStop,
       resetPlan,
       clearDestination,
+      adoptPlan,
     ]
   );
 }

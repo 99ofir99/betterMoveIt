@@ -118,6 +118,8 @@ export const HE: Record<string, string> = {
   'Dismiss best time to leave': 'הסתרת הזמן הטוב ביותר לצאת',
   'Dismiss: {title}': 'הסתרה: {title}',
   Earlier: 'מוקדם יותר',
+  'Finding an earlier trip…': 'מחפשים נסיעה מוקדמת יותר…',
+  'Finding a later trip…': 'מחפשים נסיעה מאוחרת יותר…',
   'Earliest arrival': 'הגעה מוקדמת',
   'Enable trip alerts': 'הפעלת התראות נסיעה',
   'End trip': 'סיום נסיעה',

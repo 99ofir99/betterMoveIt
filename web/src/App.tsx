@@ -3,7 +3,7 @@ import { ResultsEmptyState } from "./components/results/ResultsEmptyState";
 import { displayPlaceLabel } from "./lib/placeLabel";
 import { fillSavedPlaceAddresses } from "./lib/placeAddress";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useAppState, type AppState } from "./lib/useAppState";
+import { preparePlanJourneys, useAppState, type AppState } from "./lib/useAppState";
 import { MapCanvas } from "./components/MapCanvas";
 import { JourneyList } from "./components/JourneyList";
 import { StopPanel } from "./components/StopPanel";
@@ -31,13 +31,11 @@ import { DirectionsSheet } from "./components/directions/DirectionsSheet";
 import { formatClock12h, israelClock, secondsSinceLocalMidnight } from "./lib/format";
 import {
   absSeconds,
+  findShifted,
   hasTransitJourney,
-  shiftAttempts,
-  fromAbsSeconds,
   journeyDepartAbs,
-  pickShifted,
-  shiftSearchStart,
   type ShiftDir,
+  type ShiftFound,
 } from "./lib/shiftPlan";
 import { ShiftStrip } from "./components/directions/ShiftStrip";
 import { dayOffsetOf, departureDayLabel } from "./lib/journeyStale";
@@ -829,7 +827,6 @@ export default function App() {
    * trips listed, before / after the searched time), keeping Directions open.
    * See lib/shiftPlan.ts for why Earlier searches back and then picks.
    */
-  const pendingShiftRef = useRef<{ dir: ShiftDir; baseAbs: number; attempt: number } | null>(null);
   const shiftBaseAbs = useCallback((): number => {
     const today = israelClock();
     if (activeJourney) {
@@ -842,52 +839,108 @@ export default function App() {
     return absSeconds(today.isoDate, today.seconds);
   }, [activeJourney, state.when, state.planDate, state.departTime]);
 
-  const runShift = useCallback(
-    (dir: ShiftDir, baseAbs: number, attempt: number) => {
-      pendingShiftRef.current = { dir, baseAbs, attempt };
-      const { date, time } = fromAbsSeconds(shiftSearchStart(baseAbs, dir, attempt));
-      void state.planTrip(undefined, undefined, {
-        leaveAt: time,
-        leaveDate: date,
-        // Keep the shown trip on screen while the next page loads.
-        seed: activeJourney ? [activeJourney] : undefined,
+  /**
+   * The neighbouring trips are looked up ahead of time (once Directions has been
+   * open a moment), so a press usually shows the next trip at once. A press that
+   * beats the lookup waits on the same request while the strip shows it is busy.
+   */
+  const neighbourRef = useRef<{ key: string; promise: Promise<ShiftFound>; ctrl: AbortController }[]>([]);
+  const adoptedJourneysRef = useRef<Journey[] | null>(null);
+  const shiftGenRef = useRef(0);
+  const [shiftBusy, setShiftBusy] = useState<ShiftDir | null>(null);
+
+  const findNeighbour = useCallback(
+    (dir: ShiftDir, baseAbs: number): Promise<ShiftFound> | null => {
+      const o = state.from;
+      const d = state.to;
+      if (!o || !d) return null;
+      const maxWalk = loadSettings().maxWalkM;
+      const key = [dir, baseAbs, o.lat, o.lon, d.lat, d.lon, maxWalk, sortMode, JSON.stringify(transportPrefs ?? null)].join("|");
+      const hit = neighbourRef.current.find((n) => n.key === key);
+      if (hit) return hit.promise;
+      const ctrl = new AbortController();
+      const promise = findShifted({
+        from: o,
+        to: d,
+        baseAbs,
+        dir,
+        plan: (at, signal) => api.plan(o, d, { ...at, maxWalk }, signal),
+        prepare: (res) => preparePlanJourneys(res, o, d),
+        rank: (list) => rankJourneys(list, sortMode, transportPrefs),
+        signal: ctrl.signal,
       });
+      const entry = { key, promise, ctrl };
+      // A failed lookup must not stick: the next press asks again.
+      promise.catch(() => {
+        neighbourRef.current = neighbourRef.current.filter((n) => n !== entry);
+      });
+      const kept = neighbourRef.current.slice(-5);
+      neighbourRef.current.slice(0, -5).forEach((n) => n.ctrl.abort());
+      neighbourRef.current = [...kept, entry];
+      return promise;
     },
-    [activeJourney, state],
+    [state.from, state.to, sortMode, transportPrefs],
   );
+
+  // New start / destination: old lookups are for another trip.
+  useEffect(() => {
+    neighbourRef.current.forEach((n) => n.ctrl.abort());
+    neighbourRef.current = [];
+  }, [state.from, state.to]);
+
+  // Look up the trips before and after the one shown, a moment after it opens.
+  const directionsOpen = showJourneyDetail && state.panel === "journeys" && !!activeJourney;
+  useEffect(() => {
+    if (!directionsOpen || !activeJourney || state.plan.loading) return;
+    if (!activeJourney.legs.some((l) => l.mode === "transit")) return;
+    const baseAbs = shiftBaseAbs();
+    const timer = window.setTimeout(() => {
+      findNeighbour(1, baseAbs)?.catch(() => undefined);
+      findNeighbour(-1, baseAbs)?.catch(() => undefined);
+    }, 1200);
+    return () => window.clearTimeout(timer);
+  }, [directionsOpen, activeJourney, state.plan.loading, shiftBaseAbs, findNeighbour]);
 
   const shiftPlan = useCallback(
-    (dir: ShiftDir) => runShift(dir, shiftBaseAbs(), 0),
-    [runShift, shiftBaseAbs],
+    async (dir: ShiftDir) => {
+      const gen = ++shiftGenRef.current;
+      const promise = findNeighbour(dir, shiftBaseAbs());
+      if (!promise) return;
+      setShiftBusy(dir);
+      try {
+        const found = await promise;
+        if (gen !== shiftGenRef.current) return;
+        adoptedJourneysRef.current = found.journeys;
+        state.adoptPlan(found.journeys, {
+          leaveAt: found.leaveAt,
+          leaveDate: found.leaveDate,
+          reason: found.journeys.length ? undefined : found.reason ?? "no_service_soon",
+        });
+        setShiftedJourney(found.pick);
+        // Nothing before / after within reach: the results (with the strip) take over.
+        if (!found.pick) setShowJourneyDetail(false);
+      } catch {
+        /* offline / server error: the strip stops spinning, pressing again retries */
+      } finally {
+        if (gen === shiftGenRef.current) setShiftBusy(null);
+      }
+    },
+    [findNeighbour, shiftBaseAbs, state],
   );
 
-  // Once the shifted plan lands, show the trip just before / after the old one.
+  // Any other new plan (search, swap, re-plan) drops the Earlier / Later trip.
   useEffect(() => {
-    if (state.plan.loading) return;
-    const pending = pendingShiftRef.current;
-    if (!pending) {
-      setShiftedJourney(null);
-      return;
-    }
-    const idx = pickShifted(rankedJourneys, pending.baseAbs, pending.dir, state.planDate);
-    if (idx < 0 && !state.plan.error && pending.attempt + 1 < shiftAttempts(pending.dir)) {
-      // Nothing before / after it there (the same trip again, or only walking at
-      // night): look further back / ahead.
-      runShift(pending.dir, pending.baseAbs, pending.attempt + 1);
-      return;
-    }
-    pendingShiftRef.current = null;
-    if (idx < 0) {
-      // No trip there: show the results with the Earlier / Later strip to go on from.
-      setShiftedJourney(null);
-      setShowJourneyDetail(false);
-      return;
-    }
-    setShiftedJourney(rankedJourneys[idx]);
-    const card = journeys.findIndex((c) => c.sourceIndices.includes(idx));
-    if (card >= 0) state.setSelectedJourney(card);
+    if (state.plan.journeys !== adoptedJourneysRef.current) setShiftedJourney(null);
+  }, [state.plan.journeys]);
+
+  // Highlight the results card that holds the shown trip.
+  useEffect(() => {
+    if (!shiftedJourney) return;
+    const i = rankedJourneys.indexOf(shiftedJourney);
+    const card = journeys.findIndex((c) => c.sourceIndices.includes(i));
+    if (card >= 0 && card !== state.selectedJourney) state.setSelectedJourney(card);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state.plan.loading, rankedJourneys]);
+  }, [shiftedJourney, rankedJourneys, journeys]);
 
   const shareTrip = useCallback(async () => {
     if (!activeJourney || !state.from || !state.to) return;
@@ -1446,8 +1499,9 @@ export default function App() {
                 journeys[0]?.transitAlternatives
               }
               departNow={state.when === "now"}
-              onEarlier={() => shiftPlan(-1)}
-              onLater={() => shiftPlan(1)}
+              onEarlier={() => void shiftPlan(-1)}
+              onLater={() => void shiftPlan(1)}
+              shiftBusy={shiftBusy}
               onStartTrip={handleStartTrip}
               onToggleLiveBuses={
                 journeyHasLiveTrackableLeg(activeJourney) ? handleDirectionsLive : undefined
@@ -1577,8 +1631,9 @@ export default function App() {
                 <div className="results-empty__shift">
                   <ShiftStrip
                     label={emptyShiftLabel}
-                    onEarlier={() => shiftPlan(-1)}
-                    onLater={() => shiftPlan(1)}
+                    onEarlier={() => void shiftPlan(-1)}
+                    onLater={() => void shiftPlan(1)}
+                    busy={shiftBusy}
                   />
                 </div>
               )}

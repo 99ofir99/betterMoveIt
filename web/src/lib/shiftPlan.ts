@@ -12,12 +12,12 @@
  * shift across midnight moves the date as well.
  */
 
-import type { Journey } from '../types';
+import type { Journey, LatLon, PlanResponse } from '../types';
 
 export type ShiftDir = -1 | 1;
 
 /** Look-back windows for Earlier, widened when nothing leaves in the smaller one. */
-export const EARLIER_WINDOWS_MIN = [30, 60, 120, 240, 480] as const;
+export const EARLIER_WINDOWS_MIN = [45, 120, 240, 480] as const;
 /**
  * Look-ahead for Later: a minute after the shown trip, then further on when the
  * planner only offers walking there (night, Shabbat), so a press reaches the
@@ -81,16 +81,61 @@ export function pickShifted(
   dir: ShiftDir,
   fallbackDate: string
 ): number {
+  // Compare whole minutes, as the strip shows them: a similar line leaving 20 s
+  // apart would otherwise count as "later" while the times on screen stay the same.
+  const baseMin = Math.floor(baseAbs / 60);
   let best = -1;
   let bestAbs = 0;
   journeys.forEach((j, i) => {
     if (!j.legs.some((l) => l.mode === 'transit')) return;
-    const abs = journeyDepartAbs(j, fallbackDate);
-    if (dir > 0 ? abs <= baseAbs : abs >= baseAbs) return;
+    const abs = Math.floor(journeyDepartAbs(j, fallbackDate) / 60) * 60;
+    const min = abs / 60;
+    if (dir > 0 ? min <= baseMin : min >= baseMin) return;
     if (best < 0 || (dir > 0 ? abs < bestAbs : abs > bestAbs)) {
       best = i;
       bestAbs = abs;
     }
   });
   return best;
+}
+
+export interface ShiftFound {
+  /** Every journey of the search that found it (becomes the results list). */
+  journeys: Journey[];
+  /** The trip to show, or null when nothing leaves before / after within reach. */
+  pick: Journey | null;
+  /** The search that produced `journeys`, for the "Depart at" label. */
+  leaveAt: string;
+  leaveDate: string;
+  reason?: string;
+}
+
+export interface FindShiftedArgs {
+  from: LatLon;
+  to: LatLon;
+  baseAbs: number;
+  dir: ShiftDir;
+  plan: (at: { date: string; time: string }, signal: AbortSignal) => Promise<PlanResponse>;
+  prepare: (res: PlanResponse) => Journey[];
+  /** Ranking / transport filters of the results list; the pick must be a listed trip. */
+  rank: (journeys: Journey[]) => Journey[];
+  signal: AbortSignal;
+}
+
+/**
+ * Search until a trip strictly before / after `baseAbs` turns up, widening the
+ * window each time (see EARLIER_WINDOWS_MIN / LATER_STEPS_MIN).
+ */
+export async function findShifted(a: FindShiftedArgs): Promise<ShiftFound> {
+  let last: ShiftFound | null = null;
+  for (let attempt = 0; attempt < shiftAttempts(a.dir); attempt++) {
+    const { date, time } = fromAbsSeconds(shiftSearchStart(a.baseAbs, a.dir, attempt));
+    const res = await a.plan({ date: date.replace(/-/g, ''), time: `${time}:00` }, a.signal);
+    const journeys = a.prepare(res);
+    const ranked = a.rank(journeys);
+    const idx = pickShifted(ranked, a.baseAbs, a.dir, date);
+    last = { journeys, pick: idx >= 0 ? ranked[idx] : null, leaveAt: time, leaveDate: date, reason: res.reason };
+    if (last.pick) return last;
+  }
+  return last!;
 }

@@ -12,6 +12,8 @@ export interface DirectionsSheetProps {
   departNow?: boolean;
   onEarlier: () => void;
   onLater: () => void;
+  /** Earlier / Later still looking for the next trip (-1 / 1), else null. */
+  shiftBusy?: -1 | 1 | null;
   onStartTrip: () => void;
   onToggleLiveBuses?: () => void;
   liveBusesActive?: boolean;
@@ -47,6 +49,8 @@ export interface ShiftStripProps {
   arrivalSeconds?: number;
   /** Text in the middle instead of the trip's times (empty results: the searched time). */
   label?: string;
+  /** Which button is waiting for the next trip (-1 Earlier, 1 Later). */
+  busy?: -1 | 1 | null;
   onEarlier: () => void;
   onLater: () => void;
 }

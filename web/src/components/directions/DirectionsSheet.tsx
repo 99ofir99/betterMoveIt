@@ -22,6 +22,7 @@ export function DirectionsSheet({
   departNow = false,
   onEarlier,
   onLater,
+  shiftBusy,
   onStartTrip,
   onToggleLiveBuses,
   liveBusesActive,
@@ -64,6 +65,7 @@ export function DirectionsSheet({
           dayLabel={departDay}
           onEarlier={onEarlier}
           onLater={onLater}
+          busy={shiftBusy}
         />
         )}
 

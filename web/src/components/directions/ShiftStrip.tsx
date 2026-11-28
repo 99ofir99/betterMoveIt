@@ -10,27 +10,39 @@ export function ShiftStrip({
   arrivalSeconds,
   dayLabel,
   label,
+  busy,
   onEarlier,
   onLater,
 }: ShiftStripProps) {
+  const text =
+    label ??
+    `${dayLabel ? `${dayLabel} ` : ''}${departSeconds != null ? formatClock12h(departSeconds) : ''} - ${
+      arrivalSeconds != null ? formatClock12h(arrivalSeconds) : ''
+    }`;
+  const spinner = <span className="directions__shift-spinner" aria-hidden="true" />;
   return (
-    <div className="directions__shift">
-      <button type="button" className="directions__shift-btn" onClick={onEarlier}>
-        <ChevronLeftIcon size={18} />
-        {t("Earlier")}
+    <div className={`directions__shift${busy ? ' is-busy' : ''}`} aria-busy={busy ? true : undefined}>
+      <button
+        type="button"
+        className={`directions__shift-btn${busy === -1 ? ' is-active' : ''}`}
+        onClick={onEarlier}
+        disabled={!!busy}
+      >
+        {busy === -1 ? spinner : <ChevronLeftIcon size={18} />}
+        {t('Earlier')}
       </button>
-      <span className="directions__shift-range">
-        {label ?? (
-          <>
-            {dayLabel ? `${dayLabel} ` : ''}
-            {departSeconds != null ? formatClock12h(departSeconds) : ''} -{' '}
-            {arrivalSeconds != null ? formatClock12h(arrivalSeconds) : ''}
-          </>
-        )}
+      {/* Keyed on the text so a new trip's times fade in: the change is visible. */}
+      <span key={text} className="directions__shift-range" aria-live="polite">
+        {busy ? (busy < 0 ? t('Finding an earlier trip…') : t('Finding a later trip…')) : text}
       </span>
-      <button type="button" className="directions__shift-btn" onClick={onLater}>
-        {t("Later")}
-        <ChevronRightIcon size={18} />
+      <button
+        type="button"
+        className={`directions__shift-btn${busy === 1 ? ' is-active' : ''}`}
+        onClick={onLater}
+        disabled={!!busy}
+      >
+        {t('Later')}
+        {busy === 1 ? spinner : <ChevronRightIcon size={18} />}
       </button>
     </div>
   );
