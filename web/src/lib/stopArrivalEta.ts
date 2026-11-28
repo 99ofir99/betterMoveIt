@@ -15,6 +15,8 @@ import { dayOffsetOf, departureHasPassed } from './journeyStale';
 export interface RideStop {
   id: string;
   name: string;
+  /** Public stop code (the number on the sign), when the planner sent it. */
+  code?: string;
   lat: number;
   lon: number;
   /** Scheduled arrival, seconds since the service day's midnight. */
@@ -37,11 +39,13 @@ export interface StopArrivalEta {
 /** Boarding stop, every stop in between, then the alighting stop — those with coordinates. */
 export function rideStops(leg: TransitLeg): RideStop[] {
   const out: RideStop[] = [];
+  const codeOf = (id?: string) => (id ? leg.intermediateStops?.find((s) => s.id === id)?.code : undefined);
   const board = leg.from;
   if (Number.isFinite(board.lat) && Number.isFinite(board.lon)) {
     out.push({
       id: board.stopId ?? `board-${leg.departure}`,
       name: leg.fromName,
+      code: codeOf(board.stopId),
       lat: board.lat,
       lon: board.lon,
       arrival: leg.departure,
@@ -50,13 +54,14 @@ export function rideStops(leg: TransitLeg): RideStop[] {
   }
   for (const s of leg.intermediateStops ?? []) {
     if (s.lat == null || s.lon == null || !Number.isFinite(s.lat) || !Number.isFinite(s.lon)) continue;
-    out.push({ id: s.id, name: s.name, lat: s.lat, lon: s.lon, arrival: s.arrival, kind: 'middle' });
+    out.push({ id: s.id, name: s.name, code: s.code, lat: s.lat, lon: s.lon, arrival: s.arrival, kind: 'middle' });
   }
   const alight = leg.to;
   if (Number.isFinite(alight.lat) && Number.isFinite(alight.lon)) {
     out.push({
       id: alight.stopId ?? `alight-${leg.arrival}`,
       name: leg.toName,
+      code: codeOf(alight.stopId),
       lat: alight.lat,
       lon: alight.lon,
       arrival: leg.arrival,

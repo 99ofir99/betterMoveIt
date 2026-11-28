@@ -17,6 +17,7 @@ import type { LineDetailPanelProps } from './types';
 import { useLineDetail } from './useLineDetail';
 import { t } from '../../lib/i18n';
 import { RippleLoader } from '../common/RippleLoader';
+import { operatorColor } from '../../lib/operatorColor';
 
 function agencyLabel(agency: string | undefined): string {
   if (!agency) return '';
@@ -105,6 +106,7 @@ export function LineDetailPanel({
             label={badgeLabel}
             typeName={s.line.typeName}
             color={s.line.color}
+            accentColor={operatorColor(s.line)}
           />
         )}
         <div className="lnd-header__titles">
@@ -149,6 +151,8 @@ export function LineDetailPanel({
           onSelectStop={handleSelectStop}
           onLiveLocation={liveHandler}
           onTimetable={onOpenTimetable}
+          lineIndex={Number.isFinite(Number(lineId)) ? Number(lineId) : undefined}
+          direction={s.data.direction}
         />
       )}
 

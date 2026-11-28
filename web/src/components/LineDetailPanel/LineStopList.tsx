@@ -12,6 +12,8 @@ export function LineStopList({
   onSelectStop,
   onLiveLocation,
   onTimetable,
+  lineIndex,
+  direction,
 }: LineStopListProps) {
   return (
     <ol className="lnd-stops" aria-label={t("Stops along this line")}>
@@ -36,6 +38,8 @@ export function LineStopList({
             onLiveLocation={onLiveLocation}
             // Nobody departs from the last stop.
             onTimetable={isLast ? undefined : onTimetable}
+            lineIndex={lineIndex}
+            direction={direction}
           />
         );
       })}

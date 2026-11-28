@@ -8,6 +8,7 @@ import { CheckCircleIcon, WalkIcon } from '../icons';
 import type { TransitLeg, WalkLeg } from '../../types';
 import type { LegPreviewCardProps, TripPhaseCardProps } from './types';
 import { t, seqArrow } from '../../lib/i18n';
+import { operatorColor } from '../../lib/operatorColor';
 
 function countdownLabel(sec: number): string {
   if (sec <= 0) return t('now');
@@ -80,6 +81,7 @@ export function TransitPhaseCard({ state }: TripPhaseCardProps) {
           label={nextAction.routeLabel}
           typeName={nextAction.typeName ?? 'bus'}
           color={color}
+          accentColor={operatorColor(transitLeg?.route)}
           className="ld-phase__badge"
         />
       )}
@@ -128,6 +130,7 @@ export function LegPreviewCard({ leg, isPast }: LegPreviewCardProps) {
             label={railTrainNumber(leg.route, leg.headsign)}
             typeName={leg.route.typeName}
             color={leg.route.color}
+            accentColor={operatorColor(leg.route)}
             className="ld-phase__badge"
           />
           <div className="trip-progress__title">

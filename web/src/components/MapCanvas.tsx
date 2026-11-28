@@ -1224,19 +1224,6 @@ export function MapCanvas({
     return () => window.clearTimeout(id);
   }, [vrouteKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Bring a tapped stop into the clear part of the map so its popup isn't under the card.
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map || !pickedV) return;
-    const [ox, oy] = visibleTargetOffset(map.getContainer());
-    map.easeTo({
-      center: [pickedV.lon, pickedV.lat],
-      // A bit below the band's middle: the popup opens above the stop.
-      offset: [ox, oy + 70],
-      duration: 400,
-    });
-  }, [pickedVStop]); // eslint-disable-line react-hooks/exhaustive-deps
-
   // Popup for the tapped stop; its body is React (portal) so it polls live ETAs.
   const popupRef = useRef<maplibregl.Popup | null>(null);
   const [popupEl, setPopupEl] = useState<HTMLDivElement | null>(null);
@@ -1245,6 +1232,19 @@ export function MapCanvas({
   const pickedV = pickedVStop != null ? vehicleRoute?.data.stops[pickedVStop] ?? null : null;
   const popupAt = picked ?? pickedV;
   const popupKey = popupAt ? `${popupAt.lat},${popupAt.lon}` : '';
+  // Bring a tapped stop into the clear part of the map so its popup isn't under the
+  // card or the top bar (route stop dots and a live bus's stops alike).
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !popupAt) return;
+    const [ox, oy] = visibleTargetOffset(map.getContainer());
+    map.easeTo({
+      center: [popupAt.lon, popupAt.lat],
+      // Below the band's middle: the popup opens above the stop.
+      offset: [ox, oy + 90],
+      duration: 400,
+    });
+  }, [popupKey]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const map = mapRef.current;
     popupRef.current?.remove();
@@ -1254,10 +1254,11 @@ export function MapCanvas({
     const el = document.createElement('div');
     const popup = new maplibregl.Popup({
       className: 'ride-stop-popup',
-      closeButton: true,
+      // The card draws its own (bigger, non-overlapping) close button.
+      closeButton: false,
       closeOnClick: false,
       offset: 12,
-      maxWidth: '260px',
+      maxWidth: '280px',
     })
       .setLngLat([popupAt.lon, popupAt.lat])
       .setDOMContent(el)
@@ -1275,15 +1276,34 @@ export function MapCanvas({
     };
   }, [popupKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const closePopup = () => popupRef.current?.remove();
+  // "All arrivals at this stop": close the popup and open the stop's board.
+  const openPopupStop = (s: { id: string; name: string; lat: number; lon: number; code?: string }) =>
+    /^(board|alight)-/.test(s.id)
+      ? undefined
+      : () => {
+          closePopup();
+          onStopClickRef.current({ id: s.id, name: s.name, lat: s.lat, lon: s.lon, code: s.code });
+        };
+
   return (
     <>
       <div ref={containerRef} className="map-canvas" />
       {popupEl && picked && pickedLeg?.mode === 'transit'
-        ? createPortal(<RideStopPopup leg={pickedLeg} stop={picked} />, popupEl)
+        ? createPortal(
+            <RideStopPopup leg={pickedLeg} stop={picked} onClose={closePopup} onOpenStop={openPopupStop(picked)} />,
+            popupEl,
+          )
         : null}
       {popupEl && !picked && pickedV && vehicleRoute
         ? createPortal(
-            <VehicleStopPopup route={vehicleRoute.data} stop={pickedV} vehicleId={vehicleRoute.vehicleId} />,
+            <VehicleStopPopup
+              route={vehicleRoute.data}
+              stop={pickedV}
+              vehicleId={vehicleRoute.vehicleId}
+              onClose={closePopup}
+              onOpenStop={openPopupStop(pickedV)}
+            />,
             popupEl,
           )
         : null}

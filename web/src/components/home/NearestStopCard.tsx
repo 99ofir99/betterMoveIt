@@ -14,6 +14,7 @@ import { StopDepartureList } from '../StopPanel/StopDepartureList';
 import { LineBadge } from '../shared/LineBadge';
 import { BusIcon, LiveSignalIcon } from '../shared/icons';
 import { t } from '../../lib/i18n';
+import { operatorColor } from '../../lib/operatorColor';
 
 /** Two lines keep this card about as tall as the saved-destination card beside it
  *  (the carousel gives both the same height), so neither shows an empty area. */
@@ -68,7 +69,7 @@ function DepartureRow({
           : undefined
       }
     >
-      <LineBadge label={label} mode={mode} size="sm" />
+      <LineBadge label={label} mode={mode} accentColor={operatorColor(group.route)} size="sm" />
       <span className="nscard__headsign" dir="auto">
         {group.headsign}
       </span>

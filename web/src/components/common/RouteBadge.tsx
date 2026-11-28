@@ -1,6 +1,6 @@
 /**
  * Moovit-style line badge:
- *  - Bus: dark pill + bus glyph + teal underline
+ *  - Bus: dark pill + bus glyph + underline in the operator's colour (teal if unknown)
  *  - Light rail (R1/R3): solid red circle/pill, white label, no glyph
  *  - Other rail: solid coloured pill + train glyph
  */
@@ -21,6 +21,7 @@ export function RouteBadge({
   className,
   title,
   ariaLabel,
+  accentColor,
 }: RouteBadgeProps) {
   const normalized = typeName.toLowerCase();
   const isBus = normalized === 'bus' || normalized === 'trolleybus' || !typeName;
@@ -29,6 +30,7 @@ export function RouteBadge({
     return (
       <span
         className={['route-badge', 'route-badge--bus', className].filter(Boolean).join(' ')}
+        style={accentColor ? { borderBottomColor: accentColor } : undefined}
         title={title}
         aria-label={ariaLabel}
       >

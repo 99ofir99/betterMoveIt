@@ -51,6 +51,9 @@ export interface LineStopRowProps {
   onLiveLocation?: (stop: Stop) => void;
   /** Open this line's timetable at this stop. */
   onTimetable?: (stop: Stop) => void;
+  /** Route index + GTFS direction, to read this line's live times off the stop board. */
+  lineIndex?: number;
+  direction?: number;
 }
 
 export interface LineStopListProps {
@@ -61,6 +64,8 @@ export interface LineStopListProps {
   onSelectStop: (index: number) => void;
   onLiveLocation?: (stop: Stop) => void;
   onTimetable?: (stop: Stop) => void;
+  lineIndex?: number;
+  direction?: number;
 }
 
 export interface LineDetailActionsProps {
