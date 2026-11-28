@@ -300,7 +300,6 @@ export default function App() {
     ],
   );
   // Put the buses physically on the drawn line (and drop other variants of a journey line).
-  const mapJourney = activeTab === "directions" ? activeJourney : null;
   const legShapes = useLegShapes(mapJourney);
   const approachLines = useMemo(
     () => legShapes.map((s) => s.approach).filter((c) => c.length >= 2),
