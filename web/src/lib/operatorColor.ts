@@ -16,16 +16,16 @@ interface OperatorStyle {
 
 /** Keyed by MOT agency_id (== SIRI OperatorRef). */
 const OPERATORS: Record<string, OperatorStyle> = {
-  '3': { color: '#1f9d55', names: ['אגד'] }, // Egged — green
-  '135': { color: '#5fbf3f', names: ['דרך אגד'] }, // Derech Egged (Otef Jerusalem) — lighter green
-  '5': { color: '#1e6fd9', names: ['דן'] }, // Dan — blue
-  '31': { color: '#4fa3f7', names: ['דן בדרום'] }, // Dan BaDarom — sky blue
-  '32': { color: '#0b4fa3', names: ['דן באר שבע'] }, // Dan Be'er Sheva — deep blue
-  '39': { color: '#6c8ef5', names: ['דן נתיבים'] }, // Dan Netivim — periwinkle
-  '15': { color: '#f7931e', names: ['מטרופולין'] }, // Metropoline — orange
-  '18': { color: '#9bd13b', names: ['קווים'] }, // Kavim — lime
-  '25': { color: '#8e44ad', names: ['אלקטרה אפיקים'] }, // Electra Afikim — purple
-  '4': { color: '#b97fe0', names: ['אלקטרה אפיקים תחבורה'] }, // Electra Afikim Tachbura — lilac
+  '3': { color: '#16924c', names: ['אגד'] }, // Egged — dark green
+  '135': { color: '#2e8b57', names: ['דרך אגד'] }, // Derech Egged (Otef Jerusalem) — sea green
+  '5': { color: '#3ccf4e', names: ['דן'] }, // Dan — bright green (as in Moovit)
+  '31': { color: '#7ddc6a', names: ['דן בדרום'] }, // Dan BaDarom — light green
+  '32': { color: '#5cc96a', names: ['דן באר שבע'] }, // Dan Be'er Sheva — green
+  '39': { color: '#a5e06b', names: ['דן נתיבים'] }, // Dan Netivim — pale green
+  '15': { color: '#f7931e', names: ['מטרופולין'] }, // Metropoline — orange (as in Moovit)
+  '18': { color: '#9b59d0', names: ['קווים'] }, // Kavim — purple (as in Moovit)
+  '25': { color: '#1e88e5', names: ['אלקטרה אפיקים'] }, // Electra Afikim — blue
+  '4': { color: '#64b5f6', names: ['אלקטרה אפיקים תחבורה'] }, // Electra Afikim Tachbura — light blue
   '16': { color: '#e53935', names: ['סופרבוס'] }, // Superbus — red
   '14': { color: '#f5c400', names: ['נתיב אקספרס'] }, // Nateev Express — yellow
   '37': { color: '#e0409a', names: ['אקסטרה'] }, // Extra — magenta
@@ -35,7 +35,7 @@ const OPERATORS: Record<string, OperatorStyle> = {
   '34': { color: '#ff7043', names: ['תנופה'] }, // Tnufa — coral
   '35': { color: '#c0392b', names: ['בית שמש אקספרס'] }, // Beit Shemesh Express — brick
   '6': { color: '#26a69a', names: ['ש.א.מ'] }, // SAM — sea green
-  '7': { color: '#7cb342', names: ['נסיעות ותיירות'] }, // NTT — olive green
+  '7': { color: '#b0a03a', names: ['נסיעות ותיירות'] }, // NTT — olive
   '8': { color: '#5c6bc0', names: ['גי.בי.טורס'] }, // GB Tours — blue-violet
   '10': { color: '#90a4ae', names: ['מועצה אזורית אילות'] }, // Eilot council — grey
   '24': { color: '#a1887f', names: ['מועצה אזורית גולן'] }, // Golan council — taupe
