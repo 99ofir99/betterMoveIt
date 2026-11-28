@@ -10,6 +10,7 @@ import { departuresAtStop, nextDepartureAtStop, nextForRouteAtStop, routeTimetab
 import { fetchActiveVehicles, fetchStopMonitoring, siriConfigured } from './siri.js';
 import { applyVehicleEtas } from './vehicleEta.js';
 import { vehicleRoute } from './vehicleRoute.js';
+import { assignLiveToGroups } from './liveAssign.js';
 import { isLightRailOperator } from './lightRailBrand.js';
 import {
   buildAccuracyFields,
@@ -207,17 +208,34 @@ app.get('/api/stop/:id/departures', async (req, res) => {
   if (siriConfigured() && stop.code) {
     live = await fetchStopMonitoring(stop.code);
     if (live.visits?.length) {
+      const routeShort = store.shortNameForLineRef;
+      const visitMatches = (g, v) => {
+        const fromRef = v.routeId ? routeShort(v.routeId) : '';
+        return (
+          v.lineName === g.route.shortName ||
+          v.lineName === g.route.displayName ||
+          (fromRef && (fromRef === g.route.shortName || fromRef === g.route.displayName)) ||
+          v.routeId === String(g.route.id ?? '')
+        );
+      };
+      // Each SIRI visit (one real bus) goes to one row only: a line's route variants share
+      // a number, and every variant used to show the same bus.
+      const visitEtaMin = (v) => {
+        const exp = Date.parse(v.expected || '');
+        return Number.isFinite(exp) ? (exp - nowMs) / 60_000 : null;
+      };
+      const siriAssigned = assignLiveToGroups(
+        board.departures.filter((g) => g.next?.[0]),
+        live.visits,
+        {
+          etaMin: visitEtaMin,
+          scheduledMin: (g) => g.next[0].minutes,
+          matches: (g, v) => visitMatches(g, v),
+          key: (v) => v.vehicleId,
+        }
+      );
       for (const g of board.departures) {
-        const routeShort = store.shortNameForLineRef;
-        const match = live.visits.find((v) => {
-          const fromRef = v.routeId ? routeShort(v.routeId) : '';
-          return (
-            v.lineName === g.route.shortName ||
-            v.lineName === g.route.displayName ||
-            (fromRef && (fromRef === g.route.shortName || fromRef === g.route.displayName)) ||
-            v.routeId === String(g.route.id ?? '')
-          );
-        });
+        const match = siriAssigned.get(g)?.item;
         if (match?.expected) {
           const exp = Date.parse(match.expected);
           if (Number.isFinite(exp)) {

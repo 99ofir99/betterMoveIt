@@ -11,6 +11,21 @@ import {
   OFF_ROUTE_M,
   signalAgeSec,
 } from './arrivalAccuracy.js';
+import { assignLiveToGroups } from './liveAssign.js';
+
+const israelClock = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Asia/Jerusalem',
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+  hourCycle: 'h23',
+});
+
+/** Seconds since midnight in Asia/Jerusalem for an instant. */
+export function israelSecondsOfDay(date) {
+  const [h, m, sec] = israelClock.format(date).split(':').map(Number);
+  return h * 3600 + m * 60 + sec;
+}
 
 /** Urban bus default when vehicle speed is missing (~25 km/h). */
 const DEFAULT_SPEED_KMH = 25;
@@ -34,49 +49,68 @@ function speedMsFromFeed(raw) {
 }
 
 /**
+ * Does this GPS vehicle run the given line (number + operator, buses only)?
+ * @param {{ lineName?: string, routeId?: string, operatorRef?: string }} v
+ * @param {{ shortName?: string, displayName?: string, agencyId?: string, type?: number, typeName?: string }} route
+ * @param {(lineRef: string) => string} shortNameForLineRef
+ */
+export function vehicleMatchesRoute(v, route, shortNameForLineRef) {
+  if (!v || !route) return false;
+  // Light rail / trains have no bus GPS feed; a "1" bus must never drive R1's ETA.
+  if (route.type != null && modeFamily(route.type, route.typeName) !== 'bus') return false;
+  const names = new Set(
+    [route.shortName, route.displayName].filter(Boolean).map((n) => String(n).trim())
+  );
+  if (names.size === 0) return false;
+  const line =
+    (v.lineName && String(v.lineName).trim()) ||
+    (v.routeId ? shortNameForLineRef(v.routeId) : '') ||
+    '';
+  if (!line || !names.has(line)) return false;
+  // Same number, different operator (Dan 1 vs Kavim 1) — not this line.
+  const agencyId = route.agencyId != null ? String(route.agencyId) : '';
+  if (agencyId && v.operatorRef && String(v.operatorRef) !== agencyId) return false;
+  return true;
+}
+
+/**
+ * Minutes until a vehicle reaches the stop, from distance and speed (null when too far).
  * @param {{ lat: number, lon: number, code?: string }} stop
- * @param {Array<{ lat: number, lon: number, lineName?: string, routeId?: string, speed?: number, stopCode?: string, timestamp?: number, vehicleId?: string }>} vehicles
- * @param {{ shortName?: string, displayName?: string, index?: number }} route
+ * @param {{ lat: number, lon: number, speed?: number, stopCode?: string }} v
+ * @returns {{ minutes: number, distanceM: number, vehicle: object } | null}
+ */
+export function vehicleEtaToStop(stop, v) {
+  if (!stop || !v) return null;
+  const distanceM = haversine(v.lat, v.lon, stop.lat, stop.lon);
+  if (!Number.isFinite(distanceM) || distanceM > MAX_DISTANCE_M) return null;
+  // Already at this stop call — treat as imminent only when truly adjacent.
+  if (v.stopCode && stop.code && String(v.stopCode) === String(stop.code) && distanceM < 80) {
+    return { minutes: 0, distanceM, vehicle: v };
+  }
+  const speedMs = speedMsFromFeed(v.speed);
+  // Round up partial minutes so a bus 30s away never shows "now" as 0 incorrectly.
+  const minutes = Math.max(0, Math.ceil(distanceM / speedMs / 60));
+  if (minutes > MAX_ETA_MIN) return null;
+  return { minutes, distanceM, vehicle: v };
+}
+
+/**
+ * Nearest matching vehicle for one line.
+ * @param {{ lat: number, lon: number, code?: string }} stop
+ * @param {object[]} vehicles
+ * @param {object} route
  * @param {(lineRef: string) => string} shortNameForLineRef
  * @returns {{ minutes: number, distanceM: number, vehicle: object } | null}
  */
 export function etaFromVehicles(stop, vehicles, route, shortNameForLineRef) {
   if (!stop || !vehicles?.length || !route) return null;
-  // Light rail / trains have no bus GPS feed; a "1" bus must never drive R1's ETA.
-  if (route.type != null && modeFamily(route.type, route.typeName) !== 'bus') return null;
-  const agencyId = route.agencyId != null ? String(route.agencyId) : '';
-
-  const names = new Set(
-    [route.shortName, route.displayName].filter(Boolean).map((n) => String(n).trim())
-  );
-  if (names.size === 0) return null;
-
   let best = null;
   for (const v of vehicles) {
-    const line =
-      (v.lineName && String(v.lineName).trim()) ||
-      (v.routeId ? shortNameForLineRef(v.routeId) : '') ||
-      '';
-    if (!line || !names.has(line)) continue;
-    // Same number, different operator (Dan 1 vs Kavim 1) — not this line.
-    if (agencyId && v.operatorRef && String(v.operatorRef) !== agencyId) continue;
-
-    const distanceM = haversine(v.lat, v.lon, stop.lat, stop.lon);
-    if (!Number.isFinite(distanceM) || distanceM > MAX_DISTANCE_M) continue;
-
-    // Already at this stop call — treat as imminent only when truly adjacent.
-    if (v.stopCode && stop.code && String(v.stopCode) === String(stop.code) && distanceM < 80) {
-      const candidate = { minutes: 0, distanceM, vehicle: v };
-      if (!best || candidate.minutes < best.minutes) best = candidate;
-      continue;
-    }
-
-    const speedMs = speedMsFromFeed(v.speed);
-    // Round up partial minutes so a bus 30s away never shows "now" as 0 incorrectly.
-    const minutes = Math.max(0, Math.ceil(distanceM / speedMs / 60));
-    if (minutes > MAX_ETA_MIN) continue;
-    if (!best || minutes < best.minutes || (minutes === best.minutes && distanceM < best.distanceM)) {
-      best = { minutes, distanceM, vehicle: v };
+    if (!vehicleMatchesRoute(v, route, shortNameForLineRef)) continue;
+    const eta = vehicleEtaToStop(stop, v);
+    if (!eta) continue;
+    if (!best || eta.minutes < best.minutes || (eta.minutes === best.minutes && eta.distanceM < best.distanceM)) {
+      best = eta;
     }
   }
   return best;
@@ -123,51 +157,82 @@ export function applyVehicleEtas(
 ) {
   if (!board?.departures?.length || !vehicles?.length) return board;
 
-  for (const g of board.departures) {
-    const first = g.next?.[0];
-    if (!first) continue;
+  // One ETA per vehicle (it does not depend on which row shows it).
+  const etas = [];
+  for (const v of vehicles) {
+    const eta = vehicleEtaToStop(stop, v);
+    if (eta) etas.push(eta);
+  }
+  if (!etas.length) return board;
+  const vehicleKey = (eta) =>
+    eta.vehicle?.vehicleId != null ? String(eta.vehicle.vehicleId) : undefined;
 
-    // Already has a strong live prediction — still attach freshest matching vehicle signal.
-    if (first.live && first.confidence && first.confidence !== 'none') {
-      const eta = etaFromVehicles(stop, vehicles, g.route, shortNameForLineRef);
-      if (!eta?.vehicle) continue;
-      const age = signalAgeSec(eta.vehicle.timestamp, nowMs);
-      const offRoute = isOffRoute(store, g.route, g.direction, eta.vehicle);
-      const accuracy = buildAccuracyFields({
-        signalAgeSec: age,
-        offRoute,
-        delayMin: first.delayMin,
-        vehicleId: eta.vehicle.vehicleId,
-        lastUpdated: eta.vehicle.timestamp,
-        source: 'live',
-      });
-      // Prefer stronger existing confidence unless vehicle is clearly fresher/off-route.
-      if (offRoute || !first.signalAgeSec || (age != null && age < first.signalAgeSec)) {
-        g.next[0] = { ...first, ...accuracy };
-        g.live = accuracy.live;
-        g.siri = accuracy.live;
-      }
-      continue;
+  const rows = board.departures.filter((g) => g.next?.[0]);
+  const isLive = (g) => Boolean(g.next[0].live && g.next[0].confidence && g.next[0].confidence !== 'none');
+  // Buses already on the board (SIRI with VehicleRef) can't be shown again on another row.
+  const taken = new Set();
+  for (const g of rows) {
+    if (isLive(g) && g.next[0].vehicleId != null) taken.add(String(g.next[0].vehicleId));
+  }
+
+  // Rows that already have a strong live prediction — attach their own bus's GPS signal.
+  const liveRows = rows.filter(isLive);
+  const refresh = new Map();
+  for (const g of liveRows) {
+    const id = g.next[0].vehicleId;
+    if (id == null) continue;
+    const eta = etas.find((e) => vehicleKey(e) === String(id));
+    if (eta) refresh.set(g, eta);
+  }
+  const liveNoId = liveRows.filter((g) => g.next[0].vehicleId == null);
+  for (const [g, { item }] of assignLiveToGroups(liveNoId, etas, {
+    etaMin: (e) => e.minutes,
+    scheduledMin: (gr) => gr.next[0].minutes,
+    matches: (gr, e) => vehicleMatchesRoute(e.vehicle, gr.route, shortNameForLineRef),
+    key: vehicleKey,
+    taken,
+  })) {
+    refresh.set(g, item);
+  }
+  for (const [g, eta] of refresh) {
+    const first = g.next[0];
+    const age = signalAgeSec(eta.vehicle.timestamp, nowMs);
+    const offRoute = isOffRoute(store, g.route, g.direction, eta.vehicle);
+    const accuracy = buildAccuracyFields({
+      signalAgeSec: age,
+      offRoute,
+      delayMin: first.delayMin,
+      vehicleId: eta.vehicle.vehicleId,
+      lastUpdated: eta.vehicle.timestamp,
+      source: 'live',
+    });
+    // Prefer stronger existing confidence unless vehicle is clearly fresher/off-route.
+    if (offRoute || !first.signalAgeSec || (age != null && age < first.signalAgeSec)) {
+      g.next[0] = { ...first, ...accuracy };
+      g.live = accuracy.live;
+      g.siri = accuracy.live;
     }
+  }
 
-    const eta = etaFromVehicles(stop, vehicles, g.route, shortNameForLineRef);
-    if (!eta) continue;
-
-    const scheduled = first.minutes;
-    // Skip vehicle if it's wildly earlier than a far schedule AND far away (>3km)
-    // — likely opposite direction on the same line number.
-    if (
-      scheduled != null &&
-      scheduled > 20 &&
-      eta.minutes < scheduled - 15 &&
-      eta.distanceM > 3000
-    ) {
-      continue;
-    }
-
+  // Schedule-only rows: each remaining bus goes to one row (route variants share a number).
+  const scheduleRows = rows.filter((g) => !isLive(g));
+  const assigned = assignLiveToGroups(scheduleRows, etas, {
+    etaMin: (e) => e.minutes,
+    scheduledMin: (g) => g.next[0].minutes,
+    matches: (g, e) => {
+      if (!vehicleMatchesRoute(e.vehicle, g.route, shortNameForLineRef)) return false;
+      const scheduled = g.next[0].minutes;
+      // Wildly earlier than a far schedule AND far away (>3km) — likely the opposite direction.
+      return !(scheduled != null && scheduled > 20 && e.minutes < scheduled - 15 && e.distanceM > 3000);
+    },
+    key: vehicleKey,
+    taken,
+  });
+  for (const [g, { item: eta }] of assigned) {
+    const first = g.next[0];
     const arrive = new Date(nowMs + eta.minutes * 60_000);
-    const departureSec =
-      arrive.getHours() * 3600 + arrive.getMinutes() * 60 + arrive.getSeconds();
+    // Israel clock-of-day; getHours() used the server zone (UTC on Render → "21:11" at 23:11).
+    const departureSec = israelSecondsOfDay(arrive);
     const age = signalAgeSec(eta.vehicle?.timestamp, nowMs);
     const offRoute = isOffRoute(store, g.route, g.direction, eta.vehicle);
     const accuracy = buildAccuracyFields({
