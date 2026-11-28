@@ -1608,7 +1608,9 @@ export default function App() {
               setFocusedLineKeys([]);
               setLineGeometry(null);
             }
-            if (tab !== "directions" && tab !== "nearby") {
+            // A tab press opens that tab's main screen: a stop picked in
+            // Stations must not follow you to Directions (or stay open).
+            if (state.panel === "stop") {
               state.clearStop();
             }
             if (tab === "nearby") {
