@@ -214,7 +214,7 @@ app.get('/api/stop/:id/departures', async (req, res) => {
             v.lineName === g.route.shortName ||
             v.lineName === g.route.displayName ||
             (fromRef && (fromRef === g.route.shortName || fromRef === g.route.displayName)) ||
-            v.routeId === String(g.route.id ?? '')
+            (g.route.gtfsId && v.routeId === String(g.route.gtfsId))
           );
         });
         if (match?.expected) {

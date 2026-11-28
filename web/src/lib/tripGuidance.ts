@@ -7,9 +7,20 @@ import type { Journey, LatLon, TransitLeg, WalkLeg } from '../types';
 import type { TripPhase, NextAction } from '../components/trip/types';
 import { formatClock12h } from './format';
 import { t } from './i18n';
+import { dayOffsetOf } from './journeyStale';
 
 /** Geofence radius used to decide "user has reached a point". */
 export const GEOFENCE_M = 55;
+
+/**
+ * Shift clock-of-day "now" so it compares correctly with journey schedule times
+ * that belong to a future service day (e.g. tomorrow morning started tonight).
+ * Without this, evening nowSec > morning endSec and guidance marks the trip done.
+ */
+export function journeyRelativeNow(journey: Journey, nowSec: number): number {
+  const day = dayOffsetOf(journey) ?? 0;
+  return nowSec - day * 86400;
+}
 
 // ── Geometry helpers ─────────────────────────────────────────────────────────
 
@@ -106,11 +117,12 @@ export function resolveActiveLeg(
   const { legs } = journey;
   if (legs.length === 0) return { legIndex: 0, phase: 'done' };
 
+  const now = journeyRelativeNow(journey, nowSec);
   const times = computeLegTimes(journey);
   let legIdx = Math.min(Math.max(0, currentLegIndex), legs.length - 1);
 
   // ── 1. Schedule-based advancement ──────────────────────────────────────────
-  while (legIdx < legs.length - 1 && nowSec > times[legIdx].endSec + 90) {
+  while (legIdx < legs.length - 1 && now > times[legIdx].endSec + 90) {
     legIdx++;
   }
 
@@ -130,7 +142,7 @@ export function resolveActiveLeg(
   if (legIdx === legs.length - 1) {
     const ep = legEndPoint(legs[legIdx]);
     const arrivedByGps = pos && ep ? haversine(pos, ep) < GEOFENCE_M : false;
-    const arrivedBySchedule = nowSec > times[legIdx].endSec + 120;
+    const arrivedBySchedule = now > times[legIdx].endSec + 120;
     if (arrivedByGps || arrivedBySchedule) {
       return { legIndex: legIdx, phase: 'done' };
     }
@@ -146,7 +158,7 @@ export function resolveActiveLeg(
   // ── 5. Transit phases ───────────────────────────────────────────────────────
   const transitLeg = leg as TransitLeg;
 
-  if (nowSec < transitLeg.departure - 30) {
+  if (now < transitLeg.departure - 30) {
     return { legIndex: legIdx, phase: 'waiting' };
   }
 
@@ -154,7 +166,7 @@ export function resolveActiveLeg(
   const distToAlight = pos
     ? haversine(pos, { lat: transitLeg.to.lat, lon: transitLeg.to.lon })
     : Infinity;
-  const timeToAlight = transitLeg.arrival - nowSec;
+  const timeToAlight = transitLeg.arrival - now;
 
   if (distToAlight < GEOFENCE_M * 3 || timeToAlight < 120) {
     return { legIndex: legIdx, phase: 'alight' };
@@ -200,7 +212,8 @@ export function computeLegProgress(
     }
   }
 
-  return Math.max(0, Math.min(1, (nowSec - startSec) / duration));
+  const now = journeyRelativeNow(journey, nowSec);
+  return Math.max(0, Math.min(1, (now - startSec) / duration));
 }
 
 // ── Alight countdown ─────────────────────────────────────────────────────────
@@ -279,6 +292,7 @@ export function buildNextAction(
   pos: LatLon | null = null
 ): NextAction {
   const { legs } = journey;
+  const now = journeyRelativeNow(journey, nowSec);
 
   if (phase === 'done' || legIndex >= legs.length) {
     const lastLeg = legs[legs.length - 1];
@@ -319,7 +333,7 @@ export function buildNextAction(
     return {
       title: t('Wait for {line}', { line: transitLeg.route.displayName }),
       subtitle: `→ ${transitLeg.headsign}`,
-      countdownSec: Math.max(0, transitLeg.departure - nowSec),
+      countdownSec: Math.max(0, transitLeg.departure - now),
       routeColor: transitLeg.route.color,
       routeLabel: transitLeg.route.displayName,
       typeName: transitLeg.route.typeName,
@@ -328,8 +342,8 @@ export function buildNextAction(
 
   if (phase === 'onboard' || phase === 'alight') {
     const transitLeg = leg as TransitLeg;
-    const stopsToAlight = countStopsToAlight(transitLeg, nowSec, progress, pos);
-    const countdownSec = Math.max(0, transitLeg.arrival - nowSec);
+    const stopsToAlight = countStopsToAlight(transitLeg, now, progress, pos);
+    const countdownSec = Math.max(0, transitLeg.arrival - now);
     // Moovit: strip says "Ride N stops to"; body title is the alight stop name.
     const rideLabel =
       stopsToAlight <= 0
@@ -398,8 +412,9 @@ export function buildPipContent(
   progress = 0,
   pos: LatLon | null = null
 ): PipContent {
+  const now = journeyRelativeNow(journey, nowSec);
   const arriveClock = formatClock12h(journey.arrivalSeconds);
-  const arriveRelative = formatArriveRelative(journey.arrivalSeconds - nowSec);
+  const arriveRelative = formatArriveRelative(journey.arrivalSeconds - now);
   const footer = { arriveClock, arriveRelative };
 
   if (phase === 'done' || legIndex >= journey.legs.length) {
@@ -426,7 +441,7 @@ export function buildPipContent(
 
   if (phase === 'waiting') {
     const transit = leg as TransitLeg;
-    const waitSec = Math.max(0, transit.departure - nowSec);
+    const waitSec = Math.max(0, transit.departure - now);
     return {
       kind: 'wait',
       title: t('Wait for {line}', { line: transit.route.displayName }),
@@ -438,8 +453,8 @@ export function buildPipContent(
 
   // onboard / alight
   const transit = leg as TransitLeg;
-  const stops = countStopsToAlight(transit, nowSec, progress, pos);
-  const rideSec = Math.max(0, transit.arrival - nowSec);
+  const stops = countStopsToAlight(transit, now, progress, pos);
+  const rideSec = Math.max(0, transit.arrival - now);
   const title =
     stops <= 0
       ? t('Get off now')

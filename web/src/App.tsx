@@ -50,7 +50,11 @@ import type { Journey, LatLon, Line, Place, Stop, TabName } from "./types";
 import { rankJourneys, type SortMode } from "./lib/sort";
 import { clampJourneys } from "./lib/clampJourneys";
 import { requestCompassPermission, useCompassHeading } from "./lib/useCompassHeading";
-import { FAVORITES_CHANGED_EVENT, loadFavorites } from "./lib/favorites";
+import {
+  ensureFavoriteLineGtfsIds,
+  FAVORITES_CHANGED_EVENT,
+  loadFavorites,
+} from "./lib/favorites";
 import { ghostJourneyRoutes } from "./lib/journeyMap";
 import {
   isLiveTrackableRoute,
@@ -367,6 +371,21 @@ export default function App() {
     };
     window.addEventListener(FAVORITES_CHANGED_EVENT, onFavoritesChanged);
     return () => window.removeEventListener(FAVORITES_CHANGED_EVENT, onFavoritesChanged);
+  }, []);
+
+  // Older favourites only stored the line number — patch in GTFS ids so Live
+  // location shows that corridor, not every other "19" in the country.
+  useEffect(() => {
+    let cancelled = false;
+    void ensureFavoriteLineGtfsIds(async (index) => {
+      const detail = await api.lineDetail(String(index));
+      return detail.line;
+    }).then((changed) => {
+      if (!cancelled && changed) setFavTick((x) => x + 1);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   // More tab writes settings to localStorage — keep live-buses / walk in sync.

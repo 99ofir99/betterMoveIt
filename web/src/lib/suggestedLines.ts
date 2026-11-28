@@ -13,6 +13,8 @@ export function routeToLine(route: RouteInfo | Line): Line {
   return {
     id: 'id' in route && route.id ? route.id : String(route.index),
     index: route.index,
+    gtfsId: route.gtfsId,
+    oppositeGtfsId: route.oppositeGtfsId,
     shortName: route.shortName,
     longName: route.longName,
     displayName: route.displayName,

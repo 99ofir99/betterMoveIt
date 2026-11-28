@@ -144,6 +144,17 @@ export interface OptionRowProps {
   onSelect?: (route: RouteInfo) => void;
 }
 
+/** Payload for the shell-level Upcoming Arrivals overlay. */
+export interface ArrivalsOverlayState {
+  options: DepartureGroup[];
+  stopName?: string;
+  fromName?: string;
+  toName?: string;
+  selectedRoute?: RouteInfo;
+  onSwitch?: () => void;
+  onSelectRoute?: (route: RouteInfo) => void;
+}
+
 export interface WaitOptionsCardProps {
   options: DepartureGroup[];
   /** Strip line: Moovit "Wait for {headsign/destination}". */
@@ -158,6 +169,11 @@ export interface WaitOptionsCardProps {
   selectedRoute?: RouteInfo;
   /** Called when the rider taps a departure option row. */
   onSelectRoute?: (route: RouteInfo) => void;
+  /**
+   * Opens the shell-level Upcoming Arrivals overlay (owned by TripProgressSheet
+   * so Live Directions stops receiving drag while it is open).
+   */
+  onShowMoreOptions?: (payload: ArrivalsOverlayState) => void;
 }
 
 export interface ShowMoreOptionsLinkProps {
@@ -202,6 +218,8 @@ export interface TransitPreviewCardProps {
   alternatives?: RouteInfo[];
   selectedRoute?: RouteInfo;
   onSwitch?: () => void;
+  /** Opens the shell-level Upcoming Arrivals overlay. */
+  onShowMoreOptions?: (payload: ArrivalsOverlayState) => void;
 }
 
 export interface LegPreviewCardProps {

@@ -4,17 +4,13 @@
 
 import { formatDuration } from '../../lib/format';
 import { transitDestinationLabel } from '../../lib/railLabel';
-import { countStopsToAlight, resolveStopCursor } from '../../lib/tripGuidance';
+import { countStopsToAlight, journeyRelativeNow, resolveStopCursor } from '../../lib/tripGuidance';
 import { ShowingStopsForBar } from './ShowingStopsForBar';
 import { StopProgressList } from './StopProgressList';
 import type { TransitLeg } from '../../types';
 import type { TransitRideCardProps } from './types';
 import { t } from '../../lib/i18n';
 import { secondsSinceLocalMidnight } from '../../lib/format';
-
-function secondsNow(): number {
-  return secondsSinceLocalMidnight();
-}
 
 export function TransitRideCard({
   state,
@@ -31,7 +27,7 @@ export function TransitRideCard({
   if (!leg) return null;
 
   const displayRoute = selectedRoute ?? leg.route;
-  const nowSec = secondsNow();
+  const nowSec = journeyRelativeNow(journey, secondsSinceLocalMidnight());
   const pos = live ? position : null;
   const cursor = resolveStopCursor(leg, nowSec, live ? progress : 0, pos);
   const stopsLeft = live

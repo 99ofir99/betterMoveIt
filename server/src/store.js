@@ -113,12 +113,28 @@ export class TransitStore {
 
     // GTFS route_id (MOT LineRef) → short name. Sidecar written by ingest.
     this.routeShortNameByGtfsId = new Map();
+    this.routeGtfsId = new Array(routeCount).fill('');
     const routeIdsPath = path.join(dir, 'route_ids.json');
     if (fs.existsSync(routeIdsPath)) {
       try {
         const idMap = JSON.parse(fs.readFileSync(routeIdsPath, 'utf8'));
         for (const [gtfsId, shortName] of Object.entries(idMap)) {
           if (shortName) this.routeShortNameByGtfsId.set(String(gtfsId), String(shortName));
+        }
+      } catch {
+        /* optional sidecar */
+      }
+    }
+    // Index-order GTFS ids (JSON object key order is unreliable for numeric ids).
+    const routeGtfsIdsPath = path.join(dir, 'route_gtfs_ids.json');
+    if (fs.existsSync(routeGtfsIdsPath)) {
+      try {
+        const ids = JSON.parse(fs.readFileSync(routeGtfsIdsPath, 'utf8'));
+        if (Array.isArray(ids)) {
+          const n = Math.min(ids.length, routeCount);
+          for (let i = 0; i < n; i++) {
+            this.routeGtfsId[i] = ids[i] != null ? String(ids[i]) : '';
+          }
         }
       } catch {
         /* optional sidecar */
@@ -529,9 +545,23 @@ export class TransitStore {
       displayName = shortName || trainNum || 'Train';
     }
 
+    // Israel GTFS often splits A→B / B→A into two route_ids; live buses should
+    // include both when the user favourites one side of the corridor.
+    let oppositeGtfsId = '';
+    const opp = this.oppositeRouteId(i);
+    if (opp != null) {
+      const j = Number(opp);
+      if (Number.isInteger(j) && j >= 0 && j < this.routeCount) {
+        oppositeGtfsId = this.routeGtfsId[j] || '';
+      }
+    }
+
     return {
       index: i,
       id: String(i),
+      // MOT LineRef / SIRI route id — unique per corridor (shortName is not).
+      gtfsId: this.routeGtfsId[i] || '',
+      oppositeGtfsId: oppositeGtfsId || undefined,
       // Keep GTFS shortName for SIRI / LineRef matching; UI uses displayName.
       shortName,
       displayName,

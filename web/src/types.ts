@@ -27,6 +27,10 @@ export interface Place extends LatLon {
 
 export interface RouteInfo {
   index: number;
+  /** GTFS route_id (== SIRI LineRef). Unique per corridor; shortName is not. */
+  gtfsId?: string;
+  /** Paired opposite-direction GTFS route_id, when the feed splits A→B / B→A. */
+  oppositeGtfsId?: string;
   shortName: string;
   displayName: string;
   longName: string;
@@ -224,6 +228,10 @@ export type TabName = "favorites" | "lines" | "directions" | "nearby" | "more";
 export interface Line {
   id: string;
   index: number;
+  /** GTFS route_id (== SIRI LineRef). Unique per corridor; shortName is not. */
+  gtfsId?: string;
+  /** Paired opposite-direction GTFS route_id, when the feed splits A→B / B→A. */
+  oppositeGtfsId?: string;
   shortName: string;
   longName: string;
   displayName: string;

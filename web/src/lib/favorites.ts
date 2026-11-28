@@ -109,3 +109,34 @@ export function isFavoriteStop(stopId: string): boolean {
 export function isFavoriteLine(lineId: string): boolean {
   return loadFavorites().lines.some((l) => l.id === lineId);
 }
+
+/**
+ * Fill missing gtfsId / agencyId on saved favourite lines (needed so Live
+ * location can tell two "19"s apart). `fetchLine` should return the current
+ * Line for that route index; returns true when localStorage was updated.
+ */
+export async function ensureFavoriteLineGtfsIds(
+  fetchLine: (index: number) => Promise<Line | null | undefined>,
+): Promise<boolean> {
+  const state = loadFavorites();
+  let changed = false;
+  for (const fav of state.lines) {
+    if (fav.line.gtfsId || fav.line.index == null) continue;
+    try {
+      const line = await fetchLine(fav.line.index);
+      if (!line?.gtfsId) continue;
+      fav.line = {
+        ...fav.line,
+        gtfsId: line.gtfsId,
+        oppositeGtfsId: line.oppositeGtfsId ?? fav.line.oppositeGtfsId,
+        agencyId: line.agencyId ?? fav.line.agencyId,
+        agency: line.agency ?? fav.line.agency,
+      };
+      changed = true;
+    } catch {
+      /* keep legacy key until the next launch */
+    }
+  }
+  if (changed) saveFavorites(state);
+  return changed;
+}

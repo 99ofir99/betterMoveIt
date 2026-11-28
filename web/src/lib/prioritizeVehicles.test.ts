@@ -144,6 +144,47 @@ describe('lineKeysFromFavoriteLines', () => {
     expect(keys.has('184')).toBe(true);
     expect(keys.has('184 dan')).toBe(true);
   });
+
+  it('prefers the GTFS LineRef so two corridors with the same number stay distinct', () => {
+    const favs = [
+      {
+        id: '10',
+        line: {
+          id: '10',
+          index: 10,
+          gtfsId: '12345',
+          shortName: '19',
+          longName: 'City A–City B',
+          displayName: '19',
+          agencyId: '5',
+          type: 3,
+          typeName: 'Bus',
+        },
+      },
+    ] as FavoriteLine[];
+    expect(lineKeysFromFavoriteLines(favs)).toEqual(['id:12345|19']);
+  });
+
+  it('also tracks the opposite-direction LineRef of the same corridor', () => {
+    const favs = [
+      {
+        id: '10',
+        line: {
+          id: '10',
+          index: 10,
+          gtfsId: '2340',
+          oppositeGtfsId: '2342',
+          shortName: '19',
+          longName: 'A–B',
+          displayName: '19',
+          agencyId: '5',
+          type: 3,
+          typeName: 'Bus',
+        },
+      },
+    ] as FavoriteLine[];
+    expect(lineKeysFromFavoriteLines(favs)).toEqual(['id:2340|19', 'id:2342|19']);
+  });
 });
 
 describe('lineKeysFromJourneys', () => {
@@ -270,5 +311,40 @@ describe('operator-scoped matching', () => {
   it('falls back to the line number when the feed has no operator', () => {
     expect(vehicleMatchesPreferred(bus('c', 0, 0, '18'), keys)).toBe(true);
     expect(vehicleMatchesPreferred(bus('d', 0, 0, '180'), keys)).toBe(false);
+  });
+});
+
+describe('GTFS LineRef matching', () => {
+  const keys = toPreferredKeySet(['id:12345|19']);
+
+  it('matches only the vehicle on that exact route id', () => {
+    expect(
+      vehicleMatchesPreferred(
+        { ...bus('mine', 0, 0, '19', '12345'), operatorRef: '5' },
+        keys
+      )
+    ).toBe(true);
+  });
+
+  it('rejects another corridor that publishes the same line number', () => {
+    expect(
+      vehicleMatchesPreferred(
+        { ...bus('other', 0, 0, '19', '99999'), operatorRef: '5' },
+        keys
+      )
+    ).toBe(false);
+  });
+
+  it('preferredOnly keeps only the favourited corridor among same-number buses', () => {
+    const vehicles = [
+      { ...bus('a', 32.07, 34.78, '19', '12345'), operatorRef: '5' },
+      { ...bus('b', 32.071, 34.781, '19', '99999'), operatorRef: '5' },
+    ];
+    const out = prioritizeVehicles(vehicles, {
+      near: NEAR,
+      preferredKeys: ['id:12345|19'],
+      preferredOnly: true,
+    });
+    expect(out.map((v) => v.vehicleId)).toEqual(['a']);
   });
 });

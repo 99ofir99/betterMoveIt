@@ -8,6 +8,7 @@
 
 import type { Journey, RouteInfo } from '../types';
 import { secondsSinceLocalMidnight } from './format';
+import { dayOffsetOf } from './journeyStale';
 
 const SESSION_KEY = 'bmi_active_trip_session';
 /** Drop sessions older than this (ms) even if arrival is still in the future. */
@@ -22,19 +23,14 @@ export interface TripSessionSnapshot {
   alertsEnabled: boolean;
 }
 
-function nowInSeconds(): number {
-  return secondsSinceLocalMidnight();
-}
-
 function arrivalStillRelevant(journey: Journey, startedAt: number): boolean {
   if (Date.now() - startedAt > MAX_AGE_MS) return false;
   // Allow ~2h past scheduled arrival before auto-clearing.
-  const now = nowInSeconds();
-  const arrive = journey.arrivalSeconds;
+  const now = secondsSinceLocalMidnight();
+  const day = dayOffsetOf(journey) ?? 0;
+  const arrive = journey.arrivalSeconds + day * 86400;
   const grace = 2 * 3600;
-  const diff = ((arrive - now) % 86400 + 86400) % 86400;
-  // If arrival is more than ~22h ahead, treat as already passed today.
-  return diff < 86400 - grace || arrive >= now - grace;
+  return arrive >= now - grace;
 }
 
 export function saveTripSession(snap: TripSessionSnapshot | null): void {

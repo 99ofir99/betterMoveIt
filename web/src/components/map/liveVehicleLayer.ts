@@ -171,15 +171,14 @@ export class LiveVehicleLayer {
     const acc = confidenceFromAge(v.timestamp);
     const spot = this.spotlightIds.size > 0;
     const lit = this.spotlightIds.has(v.vehicleId);
-    e.el.className = [
-      'live-bus',
-      `is-acc-${acc}`,
-      lit ? 'is-spotlight' : '',
-      spot && !lit ? 'is-dimmed' : '',
-      e.el.classList.contains('is-expanded') ? 'is-expanded' : '',
-    ]
-      .filter(Boolean)
-      .join(' ');
+    // Toggle state classes only — never replace className or we wipe MapLibre's
+    // `maplibregl-marker` / anchor classes (those keep position:absolute).
+    e.el.classList.add('live-bus');
+    for (const c of ['is-acc-high', 'is-acc-medium', 'is-acc-low', 'is-acc-none', 'is-acc-off_route']) {
+      e.el.classList.toggle(c, c === `is-acc-${acc}`);
+    }
+    e.el.classList.toggle('is-spotlight', lit);
+    e.el.classList.toggle('is-dimmed', spot && !lit);
     const label = v.lineName || v.routeId || '';
     e.line.textContent = label;
     e.el.setAttribute('aria-label', `Bus ${label}, updated ${formatVehicleAge(v.timestamp)}`);
