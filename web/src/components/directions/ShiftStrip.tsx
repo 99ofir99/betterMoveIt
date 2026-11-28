@@ -9,6 +9,7 @@ export function ShiftStrip({
   departSeconds,
   arrivalSeconds,
   dayLabel,
+  label,
   onEarlier,
   onLater,
 }: ShiftStripProps) {
@@ -19,8 +20,13 @@ export function ShiftStrip({
         {t("Earlier")}
       </button>
       <span className="directions__shift-range">
-        {dayLabel ? `${dayLabel} ` : ''}
-        {formatClock12h(departSeconds)} - {formatClock12h(arrivalSeconds)}
+        {label ?? (
+          <>
+            {dayLabel ? `${dayLabel} ` : ''}
+            {departSeconds != null ? formatClock12h(departSeconds) : ''} -{' '}
+            {arrivalSeconds != null ? formatClock12h(arrivalSeconds) : ''}
+          </>
+        )}
       </span>
       <button type="button" className="directions__shift-btn" onClick={onLater}>
         {t("Later")}
