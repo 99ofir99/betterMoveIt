@@ -140,7 +140,10 @@ export class LiveVehicleLayer {
     age.className = 'live-bus__age';
 
     body.appendChild(dot);
-    el.append(ring, heading, body, age);
+    // The puck marks the exact GPS spot; the number label floats above it.
+    const puck = document.createElement('div');
+    puck.className = 'live-bus__puck';
+    el.append(ring, heading, puck, body, age);
     // Tap toggles the "updated 12s ago" caption for that bus.
     el.addEventListener('click', (ev) => {
       ev.stopPropagation();
@@ -171,7 +174,10 @@ export class LiveVehicleLayer {
     const acc = confidenceFromAge(v.timestamp);
     const spot = this.spotlightIds.size > 0;
     const lit = this.spotlightIds.has(v.vehicleId);
+    // Keep MapLibre's own marker classes (position: absolute) when restyling.
+    const mapClasses = [...e.el.classList].filter((c) => c.startsWith('maplibregl-'));
     e.el.className = [
+      ...mapClasses,
       'live-bus',
       `is-acc-${acc}`,
       lit ? 'is-spotlight' : '',
