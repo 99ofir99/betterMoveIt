@@ -42,6 +42,8 @@ export interface RouteInfo {
 export interface IntermediateStop {
   id: string;
   name: string;
+  /** Public stop code (sign number). */
+  code?: string;
   arrival: number;
   departure: number;
   /** Stop coordinates — used for live "current stop" rail (Moovit). */

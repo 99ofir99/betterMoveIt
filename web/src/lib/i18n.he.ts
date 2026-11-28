@@ -3,6 +3,11 @@
 export const HE: Record<string, string> = {
   'This bus already passed this stop': 'האוטובוס הזה כבר עבר בתחנה',
   'next bus of this line': 'האוטובוס הבא של הקו',
+  // Stop popup on the map
+  'Get on here': 'כאן עולים',
+  'Get off here': 'כאן יורדים',
+  'Bus already passed': 'האוטובוס כבר עבר',
+  'All arrivals at this stop': 'כל ההגעות לתחנה',
   'Loading arrival time…': 'טוען זמן הגעה…',
   'Showing line {line}': 'מוצג קו {line}',
   'Back to all lines': 'חזרה לכל הקווים',
