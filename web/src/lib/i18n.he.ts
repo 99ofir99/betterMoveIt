@@ -1,6 +1,10 @@
 /** Hebrew UI strings, keyed by the English source text used in `t()`. */
 
 export const HE: Record<string, string> = {
+  'Passed at {time}': 'עבר ב-{time}',
+  'Expected at {time}': 'צפוי ב-{time}',
+  'Scheduled at {time}': 'לפי לוח הזמנים: {time}',
+  'To {place}': 'אל {place}',
   ' (next day)': ' (מחר)',
   '+ New trip': '+ נסיעה חדשה',
   '+15 min': '+15 דק׳',

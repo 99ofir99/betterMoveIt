@@ -3,7 +3,8 @@
  * passes plain data in.
  */
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import maplibregl, { type LngLatBoundsLike } from 'maplibre-gl';
 import { ensureRtlTextPlugin } from '../lib/rtlTextPlugin';
 import 'maplibre-gl/dist/maplibre-gl.css';
@@ -19,6 +20,8 @@ import {
 import { getOverlayCameraPadding, visibleTargetOffset } from '../lib/mapOverlayPadding';
 import { LiveVehicleLayer, pickSpotlight } from './map/liveVehicleLayer';
 import { t } from '../lib/i18n';
+import { rideStops, type RideStop } from '../lib/stopArrivalEta';
+import { RideStopPopup } from './map/RideStopPopup';
 
 interface MapCanvasProps {
   center: LatLon;
@@ -78,7 +81,14 @@ interface MapCanvasProps {
   liveFocusLoading?: boolean;
   /** Reports how many buses were spotlighted (0 = none reporting right now). */
   onLiveFocusDone?: (count: number) => void;
+  /**
+   * Draw every stop of the journey's rides as small dots; tapping one shows when
+   * the bus is expected there. On in route detail and during a trip.
+   */
+  showRideStops?: boolean;
 }
+
+const RIDE_STOPS_ID = 'journey-ride-stops';
 
 /** @deprecated Prefer VECTOR_STYLE_URL / mapStyle helpers. Kept for external imports. */
 export const BASEMAP_TILE_URL =
@@ -213,6 +223,7 @@ export function MapCanvas({
   liveFocus = null,
   liveFocusLoading = false,
   onLiveFocusDone,
+  showRideStops = false,
 }: MapCanvasProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -233,6 +244,9 @@ export function MapCanvas({
   const onUserPanRef = useRef(onUserPan);
   const locateControlRef = useRef<LocateFabControl | null>(null);
   const headingRef = useRef(headingDeg);
+  /** Tapped ride stop dot (leg index in journey.legs + stop index in rideStops). */
+  const [pickedStop, setPickedStop] = useState<{ leg: number; stop: number } | null>(null);
+  const pickStopRef = useRef(setPickedStop);
   /** Increments on basemap style reload so journey/ghost layers are redrawn. */
   const [styleEpoch, setStyleEpoch] = useState(0);
 
@@ -307,6 +321,19 @@ export function MapCanvas({
       }
     });
     map.on('click', (e) => {
+      // A tap on a ride stop dot opens its arrival popup.
+      if (map.getLayer(RIDE_STOPS_ID)) {
+        const box: [maplibregl.PointLike, maplibregl.PointLike] = [
+          [e.point.x - 10, e.point.y - 10],
+          [e.point.x + 10, e.point.y + 10],
+        ];
+        const hit = map.queryRenderedFeatures(box, { layers: [RIDE_STOPS_ID] })[0];
+        if (hit) {
+          const p = hit.properties as { leg: number; stop: number };
+          pickStopRef.current({ leg: Number(p.leg), stop: Number(p.stop) });
+          return;
+        }
+      }
       // A tap near a grey alternative route focuses that route's card.
       const hitLayers = Array.from({ length: 8 }, (_, i) => `journey-ghost-hit-${i}`).filter((id) =>
         map.getLayer(id),
@@ -771,6 +798,7 @@ export function MapCanvas({
           lineCap: 'butt',
         });
       }
+      if (map.getLayer(RIDE_STOPS_ID)) map.moveLayer(RIDE_STOPS_ID);
 
       if (fitToJourney) {
         const all: [number, number][] = [];
@@ -988,7 +1016,114 @@ export function MapCanvas({
     else map.once('load', apply);
   }, [activeLegIndex, journey]);
 
-  return <div ref={containerRef} className="map-canvas" />;
+  // Ride stops: one small dot per stop the bus calls at (board, every middle stop, alight).
+  const stopsByLeg = useMemo(() => {
+    const out = new Map<number, RideStop[]>();
+    if (!journey || !showRideStops) return out;
+    journey.legs.forEach((leg, i) => {
+      if (leg.mode === 'transit') out.set(i, rideStops(leg));
+    });
+    return out;
+  }, [journey, showRideStops]);
+
+  useEffect(() => setPickedStop(null), [journey, showRideStops]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    const draw = () => {
+      const features: GeoJSON.Feature[] = [];
+      for (const [legIdx, stops] of stopsByLeg) {
+        const leg = journey?.legs[legIdx];
+        if (!leg || leg.mode !== 'transit') continue;
+        // During a trip only the current and coming rides matter.
+        if (activeLegIndex != null && legIdx < activeLegIndex) continue;
+        const tn = leg.route.typeName.toLowerCase();
+        const isBus = tn === 'bus' || tn === '' || tn === 'trolleybus';
+        const color = isBus ? '#4db6ac' : routeColor(leg.route.color, leg.route.typeName);
+        stops.forEach((s, i) => {
+          features.push({
+            type: 'Feature',
+            properties: { leg: legIdx, stop: i, end: s.kind === 'middle' ? 0 : 1, color },
+            geometry: { type: 'Point', coordinates: [s.lon, s.lat] },
+          });
+        });
+      }
+      const fc: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features };
+      const src = map.getSource(RIDE_STOPS_ID) as maplibregl.GeoJSONSource | undefined;
+      if (src) src.setData(fc);
+      else map.addSource(RIDE_STOPS_ID, { type: 'geojson', data: fc });
+      if (!map.getLayer(RIDE_STOPS_ID)) {
+        map.addLayer({
+          id: RIDE_STOPS_ID,
+          type: 'circle',
+          source: RIDE_STOPS_ID,
+          paint: {
+            'circle-radius': [
+              'interpolate', ['linear'], ['zoom'],
+              11, ['case', ['==', ['get', 'end'], 1], 3.5, 2],
+              15, ['case', ['==', ['get', 'end'], 1], 6.5, 4.5],
+              18, ['case', ['==', ['get', 'end'], 1], 8, 6],
+            ],
+            'circle-color': '#0c0e12',
+            'circle-stroke-color': ['get', 'color'],
+            'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 11, 1.2, 15, 2.2],
+          },
+        });
+        const enter = () => (map.getCanvas().style.cursor = 'pointer');
+        const leave = () => (map.getCanvas().style.cursor = '');
+        map.on('mouseenter', RIDE_STOPS_ID, enter);
+        map.on('mouseleave', RIDE_STOPS_ID, leave);
+      }
+      // Dots sit above the route lines (which are redrawn on every journey change).
+      map.moveLayer(RIDE_STOPS_ID);
+    };
+    // 'load' has long fired by the time a route opens; wait for the next idle instead.
+    if (map.isStyleLoaded()) draw();
+    else map.once('idle', draw);
+  }, [stopsByLeg, journey, activeLegIndex, styleEpoch, fitKey]);
+
+  // Popup for the tapped stop; its body is React (portal) so it polls live ETAs.
+  const popupRef = useRef<maplibregl.Popup | null>(null);
+  const [popupEl, setPopupEl] = useState<HTMLDivElement | null>(null);
+  const picked = pickedStop ? stopsByLeg.get(pickedStop.leg)?.[pickedStop.stop] ?? null : null;
+  const pickedLeg = pickedStop ? journey?.legs[pickedStop.leg] : undefined;
+  useEffect(() => {
+    const map = mapRef.current;
+    popupRef.current?.remove();
+    popupRef.current = null;
+    setPopupEl(null);
+    if (!map || !picked) return;
+    const el = document.createElement('div');
+    const popup = new maplibregl.Popup({
+      className: 'ride-stop-popup',
+      closeButton: true,
+      closeOnClick: false,
+      offset: 12,
+      maxWidth: '260px',
+    })
+      .setLngLat([picked.lon, picked.lat])
+      .setDOMContent(el)
+      .addTo(map);
+    popup.on('close', () => {
+      if (popupRef.current === popup) setPickedStop(null);
+    });
+    popupRef.current = popup;
+    setPopupEl(el);
+    return () => {
+      if (popupRef.current === popup) popupRef.current = null;
+      popup.remove();
+    };
+  }, [picked]);
+
+  return (
+    <>
+      <div ref={containerRef} className="map-canvas" />
+      {popupEl && picked && pickedLeg?.mode === 'transit'
+        ? createPortal(<RideStopPopup leg={pickedLeg} stop={picked} />, popupEl)
+        : null}
+    </>
+  );
 }
 
 function emptyFc(): GeoJSON.FeatureCollection {

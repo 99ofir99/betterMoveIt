@@ -23,6 +23,7 @@ import {
   LiveSignalIcon,
   WalkIcon,
 } from '../shared/icons';
+import { ArrivalStatusIcon } from '../shared/ArrivalEta';
 import { t } from '../../lib/i18n';
 import { formatClock } from '../../lib/format';
 import { previewLegs } from '../../lib/previewLegs';
@@ -208,14 +209,9 @@ export function FrequentDestinationCard({ dest, onTap, onPickTime, onLiveBoardin
                             ? t('Leaves in')
                             : t('Leaves at')}
                       </span>
-                      {leavesLive && leavesConfidence !== 'off_route' && (
-                        <LiveSignalIcon size={14} className={`fdcard__live-icon ${accClass}`} />
-                      )}
-                      {leavesConfidence === 'off_route' && (
-                        <span className="fdcard__off-route" aria-label={t("Off route")}>
-                          !
-                        </span>
-                      )}
+                      <span className={`fdcard__live-icon ${accClass}`}>
+                        <ArrivalStatusIcon confidence={leavesConfidence ?? (leavesLive ? 'high' : 'none')} size={14} />
+                      </span>
                       <span className={`fdcard__leaves-min ${accClass}`}>
                         {leaveLabel}
                       </span>

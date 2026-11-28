@@ -1,11 +1,12 @@
 /** Single nearby stop row — name, distance, next departures (Moovit list style). */
 
 import {
-  confidenceClass,
   formatEtaLabel,
   isLiveConfidence,
   resolveConfidence,
+  resolveSource,
 } from '../../lib/arrivalAccuracy';
+import { ArrivalEta } from '../shared/ArrivalEta';
 import { contrastText, routeColor } from '../../lib/format';
 import { railTrainNumber, transitDestinationLabel } from '../../lib/railLabel';
 import type { NearbyStopRowProps } from './types';
@@ -71,13 +72,15 @@ export function NearbyStopRow({ stop, onPress, showDivider = true }: NearbyStopR
                     {destination}
                   </span>
                 ) : null}
-                <span
-                  className={`nearby-board__eta ${confidenceClass(confidence)}${
-                    live ? ' is-live' : ''
-                  }`}
-                >
-                  {etaLabel}
-                </span>
+                <ArrivalEta
+                  className={`nearby-board__eta${live ? ' is-live' : ''}`}
+                  variant="text"
+                  size="sm"
+                  confidence={confidence}
+                  source={resolveSource(next)}
+                  label={etaLabel}
+                  hideClock={eta == null}
+                />
               </li>
             );
           })}

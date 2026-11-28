@@ -1073,6 +1073,7 @@ export default function App() {
               : null
           }
           onUserPan={tripLive ? () => setMapUserPanned(true) : undefined}
+          showRideStops={showJourneyDetail || tripLive}
           liveFocus={liveFocus}
           liveFocusLoading={vehiclesLoading}
           onLiveFocusDone={(n) => {

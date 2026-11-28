@@ -15,7 +15,7 @@ import {
 } from '../../lib/arrivalAccuracy';
 import { railTrainNumber, transitDestinationLabel } from '../../lib/railLabel';
 import { RouteBadge } from '../common/RouteBadge';
-import { LiveSignalIcon } from '../icons';
+import { ArrivalStatusIcon } from '../shared/ArrivalEta';
 import type { DepartureGroup, DepartureNext } from '../../types';
 import type { OptionRowProps } from './types';
 import { t } from '../../lib/i18n';
@@ -23,21 +23,13 @@ import { t } from '../../lib/i18n';
 function EtaPillContent({ next }: { next: DepartureNext | null | undefined }) {
   const minutes = next != null ? Math.max(0, next.minutes) : null;
   const confidence = resolveConfidence(next);
-  const live = isLiveConfidence(confidence);
   const showRelative = minutes != null && shouldShowRelativeEta(minutes);
   const label =
     minutes == null ? '—' : formatEtaLabel(minutes, { departureSec: next?.departure });
 
   return (
     <>
-      {live && confidence !== 'off_route' && (
-        <LiveSignalIcon size={12} className="ld-signal-icon" />
-      )}
-      {confidence === 'off_route' && (
-        <span className="ld-option__warn" aria-label={t("Off route")}>
-          !
-        </span>
-      )}
+      {minutes != null && <ArrivalStatusIcon confidence={confidence} size={12} />}
       {minutes != null && showRelative && minutes > 0 && !label.includes(':') ? (
         <>
           <span className="ld-option__minutes">{minutes}</span>
@@ -117,8 +109,8 @@ function NextArrivalChip({ next }: { next: DepartureNext }) {
   return (
     <li className={`ld-acc-next ${confidenceClass(confidence)}`}>
       <span className="ld-acc-next__eta">
+        <ArrivalStatusIcon confidence={confidence} size={11} />{' '}
         {formatEtaLabel(minutes, { departureSec: next.departure })}
-        {confidence === 'off_route' ? ' !' : ''}
       </span>
       <span className="ld-acc-next__caption">
         {accuracyCaption(confidence, resolveSource(next))}

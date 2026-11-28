@@ -5,13 +5,14 @@
 
 import type { DepartureGroup } from '../../types';
 import type { NearestStopResult } from '../../lib/useNearestStop';
-import { confidenceClass, formatEtaLabel } from '../../lib/arrivalAccuracy';
+import { formatEtaLabel, resolveConfidence, resolveSource } from '../../lib/arrivalAccuracy';
+import { ArrivalEta } from '../shared/ArrivalEta';
 import { railTrainNumber } from '../../lib/railLabel';
 import { modeFamilyForRoute } from '../../lib/transportMode';
 import { formatClock, formatDistance } from '../../lib/format';
 import { StopDepartureList } from '../StopPanel/StopDepartureList';
 import { LineBadge } from '../shared/LineBadge';
-import { BusIcon, ClockIcon, LiveSignalIcon } from '../shared/icons';
+import { BusIcon, LiveSignalIcon } from '../shared/icons';
 import { t } from '../../lib/i18n';
 
 /** Two lines keep this card about as tall as the saved-destination card beside it
@@ -72,10 +73,13 @@ function DepartureRow({
         {group.headsign}
       </span>
       <span className="nscard__times">
-        <span className={`nscard__eta ${confidenceClass(first.confidence ?? 'none')}`}>
-          {first.live ? <LiveSignalIcon size={12} /> : <ClockIcon size={14} />}
-          {formatEtaLabel(first.minutes, { departureSec: first.departure })}
-        </span>
+        <ArrivalEta
+          className="nscard__eta"
+          variant="text"
+          confidence={resolveConfidence(first)}
+          source={resolveSource(first)}
+          label={formatEtaLabel(first.minutes, { departureSec: first.departure })}
+        />
         {later ? <span className="nscard__later">{later}</span> : null}
       </span>
     </li>

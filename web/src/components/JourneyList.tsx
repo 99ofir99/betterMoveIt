@@ -24,7 +24,7 @@ import { dayOffsetOf, journeyDayLabel } from '../lib/journeyStale';
 import { BundledLineBadge } from './common/BundledLineBadge';
 import { SwipeRail } from './common/SwipeRail';
 import { ChevronRightIcon, WalkIcon } from './icons';
-import { LiveSignalIcon } from './shared/icons';
+import { ArrivalStatusIcon } from './shared/ArrivalEta';
 import { TripStartBar } from './trip/TripStartBar';
 import { TripTips } from './results/TripTips';
 import type { JourneyDetailProps, JourneyListProps } from './types';
@@ -266,16 +266,9 @@ function JourneyCardFooter({
         className={`journey-card__footer-live is-acc-${confidence}${isLive ? ' is-live' : ''}`}
       >
         {leaveLabel}
-        {isLive && confidence !== 'off_route' && (
-          <span className="journey-card__live-icon" aria-hidden="true">
-            <LiveSignalIcon size={12} />
-          </span>
-        )}
-        {confidence === 'off_route' && (
-          <span className="journey-card__off-route" aria-label={t("Off route")}>
-            !
-          </span>
-        )}
+        <span className="journey-card__live-icon">
+          <ArrivalStatusIcon confidence={isLive || confidence === 'off_route' ? confidence : 'none'} size={12} />
+        </span>
       </strong>
       {nextDay ? t(' (next day)') : ''} {t('from {stop}', { stop })}
     </p>

@@ -10814,3 +10814,80 @@ button.home-card-dots__dot {
 .save-place__name { display: flex; flex-direction: column; }
 .save-place__name .fav-row__input { margin-top: 2px; }
 .save-place__actions { display: flex; gap: 8px; margin-top: 14px; }
+
+/* ── Shared arrival-time badge (components/shared/ArrivalEta.tsx) ───────── */
+.arr-eta {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  font-weight: 600;
+  color: var(--text-dim, #b8c0cc);
+  line-height: 1.2;
+}
+.arr-eta--sm { font-size: 12px; }
+.arr-eta--md { font-size: 14px; }
+.arr-eta--lg { font-size: 16px; }
+.arr-eta--pill {
+  padding: 2px 8px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: var(--surface-3, #2a2f38);
+  color: var(--text, #fff);
+}
+.arr-eta.is-acc-high { color: var(--acc-high, #04c876); }
+.arr-eta.is-acc-medium { color: var(--acc-medium, #e6a800); }
+.arr-eta.is-acc-low,
+.arr-eta.is-acc-off-route { color: var(--acc-low, #e53935); }
+.arr-eta--pill.is-acc-high { border-color: rgba(4, 200, 118, 0.35); background: rgba(4, 200, 118, 0.1); }
+.arr-eta--pill.is-acc-medium { border-color: rgba(230, 168, 0, 0.4); background: rgba(230, 168, 0, 0.12); }
+.arr-eta--pill.is-acc-low,
+.arr-eta--pill.is-acc-off-route { border-color: rgba(229, 57, 53, 0.4); background: rgba(229, 57, 53, 0.12); }
+.arr-eta__icon { flex-shrink: 0; color: inherit; }
+.arr-eta__icon--clock { opacity: 0.75; }
+.arr-eta__warn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--acc-low, #e53935);
+  color: #fff;
+  font-weight: 700;
+  line-height: 1;
+  flex-shrink: 0;
+}
+.arr-eta-wrap { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+.arr-eta__caption { font-size: 11px; font-weight: 500; color: var(--text-faint, #8a93a1); white-space: normal; }
+.arr-eta__caption.is-acc-high { color: var(--acc-high, #04c876); }
+.arr-eta__caption.is-acc-medium { color: var(--acc-medium, #e6a800); }
+.arr-eta__caption.is-acc-low,
+.arr-eta__caption.is-acc-off-route { color: var(--acc-low, #e53935); }
+.arr-eta--icon { gap: 0; }
+
+/* ── Ride stop dots on the route map + their arrival popup ──────────────── */
+.ride-stop-popup .maplibregl-popup-content {
+  background: var(--surface-2, #1e232b);
+  color: var(--text, #fff);
+  border-radius: 12px;
+  padding: 10px 12px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+  min-width: 150px;
+  max-width: 240px;
+  direction: var(--app-dir, ltr);
+}
+.ride-stop-popup .maplibregl-popup-tip { border-top-color: var(--surface-2, #1e232b); border-bottom-color: var(--surface-2, #1e232b); }
+.ride-stop-popup .maplibregl-popup-close-button { color: var(--text-faint, #8a93a1); font-size: 18px; padding: 0 6px; }
+.ride-stop-pop { display: flex; flex-direction: column; gap: 6px; text-align: start; }
+.ride-stop-pop__name { font-size: 14px; font-weight: 600; padding-inline-end: 14px; }
+.ride-stop-pop__line { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-faint, #8a93a1); }
+.ride-stop-pop__chip {
+  display: inline-block;
+  min-width: 22px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  font-weight: 700;
+  font-size: 12px;
+  text-align: center;
+}
+.ride-stop-pop__clock { font-size: 12px; color: var(--text-faint, #8a93a1); }
