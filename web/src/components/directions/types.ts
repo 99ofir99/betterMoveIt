@@ -85,6 +85,8 @@ export interface ItineraryTransitRowProps {
   /** Hide the boarding-stop button when the origin row already shows it. */
   hideBoardStop: boolean;
   onStopClick: (stopId: string) => void;
+  /** Next ride when you get off this one to change lines (highlights the alighting stop). */
+  transferTo?: { route: RouteInfo; walkM: number };
   /**
    * All clamped alternative routes for this transit slot (including primary).
    * When length > 1, the row shows slash-joined badges + a user tip.

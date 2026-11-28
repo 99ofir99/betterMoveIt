@@ -11159,3 +11159,102 @@ button.home-card-dots__dot {
 }
 .ride-stop-popup { z-index: 6; }
 .lnd-stop__eta { font-size: 18px; font-weight: 800; letter-spacing: -0.02em; direction: ltr; }
+
+/* ================================================================
+   Transfer points (Moovit): where you get off one line and change.
+   Map: bold ring + floating "Transfer 1 › 5" label. Itinerary: the
+   alighting stop gets an amber tag and the next line's badge.
+   ================================================================ */
+.journey-transfer-pin__ring {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #fff;
+  border: 4px solid #4db6ac;
+  box-shadow: 0 0 0 2px #0c0e12, 0 2px 8px rgba(0, 0, 0, 0.5);
+  box-sizing: border-box;
+}
+.journey-transfer-pin__ring--board {
+  width: 14px;
+  height: 14px;
+  border-width: 3px;
+}
+.journey-transfer-pin {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 6px;
+  padding-inline: 8px 6px;
+  border-radius: 10px;
+  background: #ffb300;
+  color: #1a1a1a;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.55);
+  pointer-events: none;
+  position: relative;
+}
+.journey-transfer-pin::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: -5px;
+  margin-left: -5px;
+  border: 5px solid transparent;
+  border-bottom: 0;
+  border-top-color: #ffb300;
+}
+.journey-transfer-pin__chip {
+  padding: 2px 5px;
+  border-radius: 5px;
+  font-size: 12px;
+  font-weight: 800;
+}
+.journey-transfer-pin__arrow {
+  font-weight: 800;
+}
+
+.itin__stop--transfer {
+  align-items: flex-start;
+  margin: 4px 0;
+  padding: 10px;
+  padding-inline-start: 10px;
+  border: 1px solid rgba(255, 179, 0, 0.55);
+  border-inline-start: 4px solid #ffb300;
+  border-radius: 10px;
+  background: rgba(255, 179, 0, 0.1);
+}
+.itin__transfer-main {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.itin__transfer-tag {
+  align-self: flex-start;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: #ffb300;
+  color: #1a1a1a;
+  font-size: 11px;
+  font-weight: 800;
+}
+.itin__transfer-name {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text);
+}
+.itin__transfer-next {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--text-dim);
+}
+.itin__stop--transfer > span:last-child {
+  color: var(--text);
+  font-weight: 600;
+}
