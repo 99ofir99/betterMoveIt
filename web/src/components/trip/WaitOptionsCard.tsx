@@ -22,7 +22,6 @@ export function WaitOptionsCard({
   countdownSec,
   fromName,
   toName,
-  onSwitch,
   selectedRoute,
   onSelectRoute,
   onShowMoreOptions,
@@ -39,7 +38,7 @@ export function WaitOptionsCard({
       </div>
       {fromName && toName ? (
         <div className="ld-wait__endpoints">
-          <LegEndpoints from={fromName} to={toName} onSwitch={onSwitch} />
+          <LegEndpoints from={fromName} to={toName} />
         </div>
       ) : null}
       <div className="ld-wait__title">{t('Wait for one of these options')}</div>
@@ -67,7 +66,6 @@ export function WaitOptionsCard({
                 fromName,
                 toName,
                 selectedRoute,
-                onSwitch,
                 onSelectRoute,
               })
             }

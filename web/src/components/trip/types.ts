@@ -151,7 +151,6 @@ export interface ArrivalsOverlayState {
   fromName?: string;
   toName?: string;
   selectedRoute?: RouteInfo;
-  onSwitch?: () => void;
   onSelectRoute?: (route: RouteInfo) => void;
 }
 
@@ -163,8 +162,6 @@ export interface WaitOptionsCardProps {
   /** Board / alight labels under the strip (fixes Hebrew arrow bidi). */
   fromName?: string;
   toName?: string;
-  /** Switch among clamped corridor lines. */
-  onSwitch?: () => void;
   /** Currently assumed / Switch-picked corridor line (highlights matching row). */
   selectedRoute?: RouteInfo;
   /** Called when the rider taps a departure option row. */
@@ -190,8 +187,6 @@ export interface UpcomingArrivalsModalProps {
   stopName?: string;
   fromName?: string;
   toName?: string;
-  /** Switch among clamped corridor lines. */
-  onSwitch?: () => void;
   /** Currently assumed / Switch-picked corridor line. */
   selectedRoute?: RouteInfo;
   /** Called when the rider taps an arrival row to claim that line. */

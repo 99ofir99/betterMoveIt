@@ -22,7 +22,6 @@ export function UpcomingArrivalsModal({
   stopName,
   fromName,
   toName,
-  onSwitch,
   selectedRoute,
   onSelectRoute,
 }: UpcomingArrivalsModalProps) {
@@ -105,7 +104,7 @@ export function UpcomingArrivalsModal({
 
         {fromName && toName ? (
           <div className="ld-arrivals__endpoints">
-            <LegEndpoints from={fromName} to={toName} onSwitch={onSwitch} />
+            <LegEndpoints from={fromName} to={toName} />
           </div>
         ) : null}
 
