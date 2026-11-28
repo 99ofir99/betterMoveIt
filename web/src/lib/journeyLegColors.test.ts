@@ -24,4 +24,12 @@ describe('journeyLegColors', () => {
     expect(c[0]).toBe(DEFAULT_BUS_LINE);
     expect(c[1]).not.toBe(DEFAULT_BUS_LINE);
   });
+
+  it('ignores generic GTFS orange in favour of the operator colour', () => {
+    const orangeBus = {
+      mode: 'transit',
+      route: { typeName: 'bus', agencyId: '3', color: '#FF9933' },
+    } as unknown as Journey['legs'][number];
+    expect(journeyLegColors([orangeBus])[0]).toBe(operatorColor({ agencyId: '3' }));
+  });
 });

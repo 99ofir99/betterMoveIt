@@ -1,7 +1,8 @@
 /** Phase cards for walking / onboard / alight / done, plus the preview for a paged-to leg. */
 
 import { displayPlaceLabel } from '../../lib/placeLabel';
-import { formatClock12h, formatDistance, formatDuration, routeColor } from '../../lib/format';
+import { formatClock12h, formatDistance, formatDuration } from '../../lib/format';
+import { lineDisplayColor } from '../../lib/lineColor';
 import { railTrainNumber, transitDestinationLabel } from '../../lib/railLabel';
 import { RouteBadge } from '../common/RouteBadge';
 import { CheckCircleIcon, WalkIcon } from '../icons';
@@ -21,9 +22,8 @@ function countdownLabel(sec: number): string {
   return `${m}:${String(s).padStart(2, '0')}`;
 }
 
-function resolveColor(raw: string | null | undefined, leg: TransitLeg | null): string {
-  if (raw) return raw.startsWith('#') ? raw : `#${raw}`;
-  return leg ? routeColor(leg.route.color, leg.route.typeName) : '#1a65e5';
+function resolveColor(leg: TransitLeg | null): string {
+  return leg ? lineDisplayColor(leg.route) : '#1a65e5';
 }
 
 export function WalkPhaseCard({ state }: TripPhaseCardProps) {
@@ -72,7 +72,7 @@ export function TransitPhaseCard({ state }: TripPhaseCardProps) {
   const { nextAction, journey, legIndex } = state;
   const leg = journey.legs[legIndex];
   const transitLeg = leg?.mode === 'transit' ? leg : null;
-  const color = resolveColor(nextAction.routeColor, transitLeg);
+  const color = resolveColor(transitLeg);
 
   return (
     <div className="ld-phase ld-phase--transit">

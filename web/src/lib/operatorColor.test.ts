@@ -13,6 +13,10 @@ describe('operatorColor', () => {
     expect(operatorColor({ agency: 'דן' })).toBe(operatorColor({ agencyId: '5' }));
     expect(operatorColor({ agency: 'דן בדרום' })).toBe(operatorColor({ agencyId: '31' }));
     expect(operatorColor({ agency: 'אלקטרה אפיקים תחבורה' })).toBe(operatorColor({ agencyId: '4' }));
+    expect(operatorColor({ agencyId: '5' })).toBe('#082858'); // Dan — navy (Moovit screenshot)
+    expect(operatorColor({ agencyId: '16' })).toBe('#003878'); // Superbus — navy
+    expect(operatorColor({ agencyId: '15' })).toBe('#f09830'); // Metropoline — orange
+    expect(operatorColor({ agencyId: '34' })).toBe('#40a898'); // Tnufa — teal (not yellow)
   });
 
   it('returns undefined for unknown operators', () => {

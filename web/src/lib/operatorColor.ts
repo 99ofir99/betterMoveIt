@@ -14,25 +14,29 @@ interface OperatorStyle {
   names: readonly string[];
 }
 
-/** Keyed by MOT agency_id (== SIRI OperatorRef). */
+/**
+ * Strip colours sampled from Moovit screenshots in the repo
+ * (`_tmp_moovit_search184.png`, `_tmp_moovit_directions.png`) and the first-commit
+ * bus teal (`--teal: #12b5a8`). GTFS route_color is empty / generic orange here.
+ */
 const OPERATORS: Record<string, OperatorStyle> = {
-  '3': { color: '#16924c', names: ['אגד'] }, // Egged — dark green
-  '135': { color: '#2e8b57', names: ['דרך אגד'] }, // Derech Egged (Otef Jerusalem) — sea green
-  '5': { color: '#3ccf4e', names: ['דן'] }, // Dan — bright green (as in Moovit)
-  '31': { color: '#7ddc6a', names: ['דן בדרום'] }, // Dan BaDarom — light green
-  '32': { color: '#5cc96a', names: ['דן באר שבע'] }, // Dan Be'er Sheva — green
-  '39': { color: '#a5e06b', names: ['דן נתיבים'] }, // Dan Netivim — pale green
-  '15': { color: '#f7931e', names: ['מטרופולין'] }, // Metropoline — orange (as in Moovit)
-  '18': { color: '#9b59d0', names: ['קווים'] }, // Kavim — purple (as in Moovit)
+  '3': { color: '#16924c', names: ['אגד'] }, // Egged — green
+  '135': { color: '#2e8b57', names: ['דרך אגד'] }, // Derech Egged — sea green
+  '5': { color: '#082858', names: ['דן'] }, // Dan — navy (Moovit line 9 strip)
+  '31': { color: '#0b3a78', names: ['דן בדרום'] }, // Dan BaDarom — navy
+  '32': { color: '#0a2f68', names: ['דן באר שבע'] }, // Dan Be'er Sheva — navy
+  '39': { color: '#143f80', names: ['דן נתיבים'] }, // Dan Netivim — navy
+  '15': { color: '#f09830', names: ['מטרופולין'] }, // Metropoline — orange (Moovit 608)
+  '18': { color: '#9b59d0', names: ['קווים'] }, // Kavim — purple
   '25': { color: '#1e88e5', names: ['אלקטרה אפיקים'] }, // Electra Afikim — blue
   '4': { color: '#64b5f6', names: ['אלקטרה אפיקים תחבורה'] }, // Electra Afikim Tachbura — light blue
-  '16': { color: '#e53935', names: ['סופרבוס'] }, // Superbus — red
-  '14': { color: '#f5c400', names: ['נתיב אקספרס'] }, // Nateev Express — yellow
+  '16': { color: '#003878', names: ['סופרבוס'] }, // Superbus — navy (Moovit 184)
+  '14': { color: '#e6a817', names: ['נתיב אקספרס'] }, // Nateev Express — gold (not neon yellow)
   '37': { color: '#e0409a', names: ['אקסטרה'] }, // Extra — magenta
   '38': { color: '#f06fb5', names: ['אקסטרה ירושלים'] }, // Extra Jerusalem — pink
   '40': { color: '#3f51b5', names: ['יונייטד טורס'] }, // United Tours — indigo
   '23': { color: '#00acc1', names: ['גלים'] }, // Galim — cyan
-  '34': { color: '#ff7043', names: ['תנופה'] }, // Tnufa — coral
+  '34': { color: '#40a898', names: ['תנופה'] }, // Tnufa — teal (Moovit 184 strip)
   '35': { color: '#c0392b', names: ['בית שמש אקספרס'] }, // Beit Shemesh Express — brick
   '6': { color: '#26a69a', names: ['ש.א.מ'] }, // SAM — sea green
   '7': { color: '#b0a03a', names: ['נסיעות ותיירות'] }, // NTT — olive

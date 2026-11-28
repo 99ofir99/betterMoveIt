@@ -11195,11 +11195,7 @@ button.home-card-dots__dot {
 .ride-stop-popup { z-index: 6; }
 .lnd-stop__eta { font-size: 18px; font-weight: 800; letter-spacing: -0.02em; direction: ltr; }
 
-/* ================================================================
-   Transfer points (Moovit): where you get off one line and change.
-   Map: bold ring + floating "Transfer 1 › 5" label. Itinerary: the
-   alighting stop gets an amber tag and the next line's badge.
-   ================================================================ */
+/* Transfer points: small rings on the map where you change lines. */
 .journey-transfer-pin__ring {
   width: 18px;
   height: 18px;
@@ -11213,42 +11209,6 @@ button.home-card-dots__dot {
   width: 14px;
   height: 14px;
   border-width: 3px;
-}
-.journey-transfer-pin {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  padding: 4px 6px;
-  padding-inline: 8px 6px;
-  border-radius: 10px;
-  background: #ffb300;
-  color: #1a1a1a;
-  font-size: 12px;
-  font-weight: 700;
-  line-height: 1;
-  white-space: nowrap;
-  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.55);
-  pointer-events: none;
-  position: relative;
-}
-.journey-transfer-pin::after {
-  content: '';
-  position: absolute;
-  left: 50%;
-  bottom: -5px;
-  margin-left: -5px;
-  border: 5px solid transparent;
-  border-bottom: 0;
-  border-top-color: #ffb300;
-}
-.journey-transfer-pin__chip {
-  padding: 2px 5px;
-  border-radius: 5px;
-  font-size: 12px;
-  font-weight: 800;
-}
-.journey-transfer-pin__arrow {
-  font-weight: 800;
 }
 
 .itin__stop--transfer {

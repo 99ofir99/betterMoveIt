@@ -9,11 +9,10 @@ import maplibregl, { type LngLatBoundsLike } from 'maplibre-gl';
 import { ensureRtlTextPlugin } from '../lib/rtlTextPlugin';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import type { Journey, LatLon, Stop, VehiclePosition, VehicleRouteResponse } from '../types';
-import { contrastText, routeColor } from '../lib/format';
 import { journeyEndpoints } from '../lib/journeyMap';
 import { journeyLegColors } from '../lib/journeyLegColors';
+import { lineDisplayColor } from '../lib/lineColor';
 import { journeyTransfers } from '../lib/journeyTransfers';
-import { lineLabel } from './common/bundledLineLabel';
 import {
   applyMoovitNightPalette,
   applyUprightLabels,
@@ -27,7 +26,7 @@ import {
   toPreferredKeySet,
   vehicleMatchesPreferred,
 } from '../lib/prioritizeVehicles';
-import { seqArrow, t } from '../lib/i18n';
+import { t } from '../lib/i18n';
 import { rideStops, type RideStop } from '../lib/stopArrivalEta';
 import { RideStopPopup } from './map/RideStopPopup';
 import { VehicleStopPopup } from './map/VehicleStopPopup';
@@ -842,7 +841,7 @@ export function MapCanvas({
         }
         const layerId = srcId;
         // Each ride in its operator's colour; a repeated colour gets another shade.
-        const color = legColors[legIdx] ?? routeColor(leg.route.color, leg.route.typeName);
+        const color = legColors[legIdx] ?? lineDisplayColor(leg.route);
         (map.getSource(srcId) as maplibregl.GeoJSONSource).setData(lineFc(coords));
         upsertGlowLineLayer(map, layerId, srcId, color, 7, 1);
         transitIdx++;
@@ -900,7 +899,6 @@ export function MapCanvas({
             [minLon, minLat],
             [maxLon, maxLat],
           ];
-          const sidePad = journeyTransfers(journey.legs).length > 0 ? 80 : 36;
           // Defer one frame so a newly opened peek/half sheet is in the DOM for padding.
           requestAnimationFrame(() => {
             if (!mapRef.current) return;
@@ -911,9 +909,8 @@ export function MapCanvas({
               padding: {
                 top: Math.max(pad.top, band < 260 ? 20 : 72),
                 bottom: Math.max(pad.bottom, 160),
-                // Room for the floating "Transfer 1 › 5" label at an edge stop.
-                left: Math.max(pad.left, sidePad),
-                right: Math.max(pad.right, sidePad),
+                left: Math.max(pad.left, 36),
+                right: Math.max(pad.right, 36),
               },
               maxZoom: 15,
               duration: 700,
@@ -956,8 +953,7 @@ export function MapCanvas({
     );
   }, [journey, activeLegIndex, styleEpoch]);
 
-  // Transfer points (Moovit): a bold ring where you get off, with a label naming
-  // both lines ("Transfer 1 › 5"). During a trip only the changes still ahead show.
+  // Transfer points: small rings where you change lines (no floating label — it covered the map).
   useEffect(() => {
     const map = mapRef.current;
     for (const m of transferMarkersRef.current) m.remove();
@@ -967,58 +963,28 @@ export function MapCanvas({
     const colors = journeyLegColors(journey.legs);
     const colorOf = (i: number) => {
       const leg = journey.legs[i];
-      return colors[i] ?? (leg?.mode === 'transit' ? routeColor(leg.route.color, leg.route.typeName) : '#4db6ac');
+      return colors[i] ?? (leg?.mode === 'transit' ? lineDisplayColor(leg.route) : '#4db6ac');
     };
-    const chip = (label: string, color: string) => {
-      const el = document.createElement('span');
-      el.className = 'journey-transfer-pin__chip';
-      el.textContent = label;
-      el.style.background = color;
-      el.style.color = contrastText(color);
-      return el;
-    };
-    const add = (el: HTMLElement, lon: number, lat: number, anchor: 'center' | 'bottom', offset?: [number, number]) => {
+    const add = (el: HTMLElement, lon: number, lat: number) => {
       transferMarkersRef.current.push(
-        new maplibregl.Marker({ element: el, anchor, offset }).setLngLat([lon, lat]).addTo(map)
+        new maplibregl.Marker({ element: el, anchor: 'center' }).setLngLat([lon, lat]).addTo(map)
       );
     };
 
     for (const x of journeyTransfers(journey.legs)) {
       if (activeLegIndex != null && x.toLegIndex <= activeLegIndex) continue;
-      const fromColor = colorOf(x.fromLegIndex);
-      const toColor = colorOf(x.toLegIndex);
 
       const ring = document.createElement('div');
       ring.className = 'journey-transfer-pin__ring';
-      ring.style.borderColor = fromColor;
-      add(ring, x.alight.lon, x.alight.lat, 'center');
+      ring.style.borderColor = colorOf(x.fromLegIndex);
+      add(ring, x.alight.lon, x.alight.lat);
 
       if (!x.sameSpot) {
         const boardRing = document.createElement('div');
         boardRing.className = 'journey-transfer-pin__ring journey-transfer-pin__ring--board';
-        boardRing.style.borderColor = toColor;
-        add(boardRing, x.board.lon, x.board.lat, 'center');
+        boardRing.style.borderColor = colorOf(x.toLegIndex);
+        add(boardRing, x.board.lon, x.board.lat);
       }
-
-      const label = document.createElement('div');
-      label.className = 'journey-transfer-pin';
-      label.setAttribute(
-        'aria-label',
-        t('Transfer at {name}', { name: x.alight.name })
-      );
-      const title = document.createElement('span');
-      title.className = 'journey-transfer-pin__title';
-      title.textContent = t('Transfer');
-      const arrow = document.createElement('span');
-      arrow.className = 'journey-transfer-pin__arrow';
-      arrow.textContent = seqArrow();
-      label.append(
-        title,
-        chip(lineLabel(x.fromLeg.route), fromColor),
-        arrow,
-        chip(lineLabel(x.toLeg.route), toColor)
-      );
-      add(label, x.alight.lon, x.alight.lat, 'bottom', [0, -14]);
     }
   }, [journey, activeLegIndex, styleEpoch]);
 
@@ -1176,7 +1142,7 @@ export function MapCanvas({
         if (!leg || leg.mode !== 'transit') continue;
         // During a trip only the current and coming rides matter.
         if (activeLegIndex != null && legIdx < activeLegIndex) continue;
-        const color = legColors[legIdx] ?? routeColor(leg.route.color, leg.route.typeName);
+        const color = legColors[legIdx] ?? lineDisplayColor(leg.route);
         stops.forEach((s, i) => {
           features.push({
             type: 'Feature',
@@ -1234,7 +1200,7 @@ export function MapCanvas({
       if (!vehicleRoute) return;
       const { data } = vehicleRoute;
       const toLngLat = (c: [number, number][]) => c.map(([lat, lon]) => [lon, lat] as [number, number]);
-      const color = routeColor(data.line.color, data.line.typeName);
+      const color = lineDisplayColor(data.line);
       if (data.traveled.length >= 2) {
         map.addSource('vroute-traveled', { type: 'geojson', data: lineFc(toLngLat(data.traveled)) });
         map.addLayer({
