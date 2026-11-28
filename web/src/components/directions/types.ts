@@ -36,10 +36,12 @@ export interface RouteSequenceProps {
 }
 
 export interface ShiftStripProps {
-  departSeconds: number;
+  departSeconds?: number;
   /** Day the trip leaves ("Tomorrow", a weekday), '' when soon today. */
   dayLabel?: string;
-  arrivalSeconds: number;
+  arrivalSeconds?: number;
+  /** Text in the middle instead of the trip's times (empty results: the searched time). */
+  label?: string;
   onEarlier: () => void;
   onLater: () => void;
 }
