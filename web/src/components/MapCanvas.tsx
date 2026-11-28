@@ -19,6 +19,11 @@ import {
 } from '../lib/mapStyle';
 import { getOverlayCameraPadding, visibleTargetOffset } from '../lib/mapOverlayPadding';
 import { LiveVehicleLayer, pickSpotlight } from './map/liveVehicleLayer';
+import type { LiveFocusRequest } from './map/types';
+import {
+  toPreferredKeySet,
+  vehicleMatchesPreferred,
+} from '../lib/prioritizeVehicles';
 import { t } from '../lib/i18n';
 import { rideStops, type RideStop } from '../lib/stopArrivalEta';
 import { RideStopPopup } from './map/RideStopPopup';
@@ -76,8 +81,9 @@ interface MapCanvasProps {
   /**
    * Bumping `key` (Live location pressed) fits the camera to the tracked buses
    * nearest `near` (e.g. the boarding stop) and makes them blink.
+   * Optional `preferredKeys` limits the blink to the next journey line(s).
    */
-  liveFocus?: { key: number; near: LatLon | null } | null;
+  liveFocus?: LiveFocusRequest | null;
   /**
    * Bumping it centres the map on the user's location above the bottom sheet,
    * exactly like pressing the locate button (used when the Stations tab opens).
@@ -567,11 +573,16 @@ export function MapCanvas({
   );
 
   // Live location pressed: fly to the nearest tracked buses and make them blink.
-  const pendingFocusRef = useRef<{ key: number; near: LatLon | null; since: number } | null>(null);
+  const pendingFocusRef = useRef<(LiveFocusRequest & { since: number }) | null>(null);
   const [focusTick, setFocusTick] = useState(0);
   useEffect(() => {
     if (!liveFocus) return;
-    pendingFocusRef.current = { key: liveFocus.key, near: liveFocus.near, since: Date.now() };
+    pendingFocusRef.current = {
+      key: liveFocus.key,
+      near: liveFocus.near,
+      preferredKeys: liveFocus.preferredKeys,
+      since: Date.now(),
+    };
     // Re-check once the first poll has had time to land, even if nothing changed.
     const t = window.setTimeout(() => setFocusTick((n) => n + 1), 2500);
     const t2 = window.setTimeout(() => setFocusTick((n) => n + 1), 9500);
@@ -597,7 +608,14 @@ export function MapCanvas({
       return;
     }
     pendingFocusRef.current = null;
-    const picked = pickSpotlight(positions, pending.near);
+    let preferIds: Set<string> | undefined;
+    if (pending.preferredKeys?.length) {
+      const preferred = toPreferredKeySet(pending.preferredKeys);
+      preferIds = new Set(
+        vehicles.filter((v) => vehicleMatchesPreferred(v, preferred)).map((v) => v.vehicleId),
+      );
+    }
+    const picked = pickSpotlight(positions, pending.near, { preferIds });
     layer?.spotlight(picked.map((p) => p.id));
     const pts = picked.map((p) => [p.lon, p.lat] as [number, number]);
     if (pending.near) pts.push([pending.near.lon, pending.near.lat]);
