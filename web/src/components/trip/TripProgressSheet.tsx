@@ -241,13 +241,11 @@ export function TripProgressSheet({
           countdownSec={countdown}
           fromName={transitLeg.fromName}
           toName={transitLeg.toName}
-          onSwitch={openSwitch}
           selectedRoute={selectedRoute ?? transitLeg.route}
           onSelectRoute={selectWaitRoute}
           onShowMoreOptions={(payload) =>
             setArrivalsOverlay({
               ...payload,
-              onSwitch: openSwitch,
               onSelectRoute: selectWaitRoute
                 ? (route) => {
                     selectWaitRoute(route);
@@ -391,7 +389,6 @@ export function TripProgressSheet({
           stopName={arrivalsOverlay.stopName}
           fromName={arrivalsOverlay.fromName}
           toName={arrivalsOverlay.toName}
-          onSwitch={arrivalsOverlay.onSwitch}
           selectedRoute={arrivalsOverlay.selectedRoute}
           onSelectRoute={arrivalsOverlay.onSelectRoute}
         />

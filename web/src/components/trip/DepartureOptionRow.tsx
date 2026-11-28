@@ -1,6 +1,6 @@
 /** Shared Moovit-style departure row with arrival-accuracy colors (v5.125). */
 
-import { useState, type ReactNode } from 'react';
+import { type ReactNode } from 'react';
 import { formatClock12h } from '../../lib/format';
 import {
   accuracyCaption,
@@ -105,22 +105,6 @@ function LineInfo({
   );
 }
 
-function NextArrivalChip({ next }: { next: DepartureNext }) {
-  const confidence = resolveConfidence(next);
-  const minutes = Math.max(0, next.minutes);
-  return (
-    <li className={`ld-acc-next ${confidenceClass(confidence)}`}>
-      <span className="ld-acc-next__eta">
-        <ArrivalStatusIcon confidence={confidence} size={11} />{' '}
-        {formatEtaLabel(minutes, { departureSec: next.departure })}
-      </span>
-      <span className="ld-acc-next__caption">
-        {accuracyCaption(confidence, resolveSource(next))}
-      </span>
-    </li>
-  );
-}
-
 function HitWrap({
   selectable,
   onSelect,
@@ -155,7 +139,6 @@ function HitWrap({
 }
 
 export function DepartureOptionRow({ group, highlighted, onSelect }: OptionRowProps) {
-  const [accuracyOpen, setAccuracyOpen] = useState(false);
   const first = group.next[0];
   const second = group.next[1];
   const confidence = resolveConfidence(first);
@@ -195,18 +178,9 @@ export function DepartureOptionRow({ group, highlighted, onSelect }: OptionRowPr
         </HitWrap>
 
         <div className="ld-option__eta">
-          {/* Moovit: tap the time to see accuracy for next arrivals of this line */}
-          <button
-            type="button"
-            className={`ld-option__pill ld-option__pill--tappable ${confidenceClass(
-              confidence
-            )}${accuracyOpen ? ' is-expanded' : ''}`}
-            onClick={() => setAccuracyOpen((v) => !v)}
-            aria-expanded={accuracyOpen}
-            aria-label={t("Show arrival accuracy for next arrivals")}
-          >
+          <div className={`ld-option__pill ${confidenceClass(confidence)}`}>
             <EtaPillContent next={first} />
-          </button>
+          </div>
           {first != null && showRelative && (
             <div className="ld-option__times">
               {formatClock12h(first.departure)}
@@ -218,19 +192,6 @@ export function DepartureOptionRow({ group, highlighted, onSelect }: OptionRowPr
           )}
         </div>
       </div>
-
-      {accuracyOpen && (
-        <div className="ld-acc-detail" role="region" aria-label={t("Arrival accuracy")}>
-          <p className="ld-acc-detail__intro">
-            {t("Accuracy for the next arrivals of this line")}
-          </p>
-          <ul className="ld-acc-detail__list">
-            {group.next.map((n, i) => (
-              <NextArrivalChip key={`${n.tripId}-${n.departure}-${i}`} next={n} />
-            ))}
-          </ul>
-        </div>
-      )}
     </div>
   );
 }
