@@ -32,6 +32,11 @@ export interface UseSheetDragOptions {
    * body just scroll the list and never collapse or expand the sheet.
    */
   grabberOnly?: boolean;
+  /**
+   * Calmer free drag (Stations): never below peek, little inertia, and only a
+   * long fast pull throws the sheet to peek / full.
+   */
+  damped?: boolean;
 }
 
 export interface SheetDragBind {

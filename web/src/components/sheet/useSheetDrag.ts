@@ -28,6 +28,10 @@ const VELOCITY_FLICK = 0.28;
 const VELOCITY_HARD = 0.55;
 const PROJECT_MS = 240;
 const FREE_INERTIA_MS = 160;
+/** `damped` sheets (Stations): a pull-down only throws to peek when it is both long and fast. */
+const DAMPED_HARD_VELOCITY = 1.1;
+const DAMPED_HARD_DELTA = 160;
+const DAMPED_INERTIA_MS = 70;
 /** Treat as top-of-list so rubber-band / subpixel scroll still allows collapse. */
 const AT_TOP_PX = 4;
 
@@ -162,6 +166,7 @@ export function useSheetDrag(options: UseSheetDragOptions = {}): {
     onSnapChange,
     onHeightChange,
     grabberOnly = false,
+    damped = false,
   } = options;
 
   const free = behavior === 'free';
@@ -195,6 +200,8 @@ export function useSheetDrag(options: UseSheetDragOptions = {}): {
     active: boolean;
     fromGrabber: boolean;
     fromStage: boolean;
+    /** List was scrolled to the top when the finger went down. */
+    startedAtTop: boolean;
   } | null>(null);
 
   onSnapChangeRef.current = onSnapChange;
@@ -203,9 +210,12 @@ export function useSheetDrag(options: UseSheetDragOptions = {}): {
   heightRef.current = heightPx;
   heightsRef.current = heights;
 
+  /** Lowest height: damped sheets never dip under peek, others may overshoot a little. */
+  const minFactor = damped ? 1 : 0.85;
+
   const publishHeight = useCallback((next: number, nextSnap: SheetSnap, notifySnap: boolean) => {
     const snaps = heightsRef.current;
-    const clamped = Math.max(snaps.peek * 0.85, Math.min(snaps.full, next));
+    const clamped = Math.max(snaps.peek * minFactor, Math.min(snaps.full, next));
     heightRef.current = clamped;
     setHeightPx(clamped);
     onHeightChangeRef.current?.(clamped);
@@ -215,7 +225,7 @@ export function useSheetDrag(options: UseSheetDragOptions = {}): {
       setSnapState(nextSnap);
       if (notifySnap) onSnapChangeRef.current?.(nextSnap);
     }
-  }, []);
+  }, [minFactor]);
 
   const setSnap = useCallback(
     (next: SheetSnap, notify = true, force = false) => {
@@ -243,7 +253,7 @@ export function useSheetDrag(options: UseSheetDragOptions = {}): {
       heightsRef.current = next;
       setHeights(next);
       // Keep current height — never jump back to a snap zone on resize.
-      const clamped = Math.max(next.peek * 0.85, Math.min(next.full, heightRef.current));
+      const clamped = Math.max(next.peek * minFactor, Math.min(next.full, heightRef.current));
       publishHeight(clamped, softZone(clamped, next), false);
     };
     refresh();
@@ -269,7 +279,21 @@ export function useSheetDrag(options: UseSheetDragOptions = {}): {
       const snaps = heightsRef.current;
       userPinnedRef.current = true;
 
-      if (free) {
+      if (free && damped) {
+        // Stations: settle about where the finger let go (little inertia).
+        // Only a long, fast pull jumps all the way to peek / full.
+        let projected =
+          session.startHeight - delta - session.velocityY * DAMPED_INERTIA_MS;
+        if (session.velocityY >= DAMPED_HARD_VELOCITY && delta >= DAMPED_HARD_DELTA) {
+          projected = Math.min(projected, snaps.peek);
+        } else if (session.velocityY <= -DAMPED_HARD_VELOCITY && delta <= -DAMPED_HARD_DELTA) {
+          projected = Math.max(projected, snaps.full * 0.92);
+        }
+        const clamped = Math.max(snaps.peek, Math.min(snaps.full, projected));
+        const zone = softZone(clamped, snaps);
+        publishHeight(clamped, zone, true);
+        onSnapChangeRef.current?.(zone);
+      } else if (free) {
         // Finger down (positive delta) shrinks the sheet — settle where released.
         let projected =
           session.startHeight - delta - session.velocityY * FREE_INERTIA_MS;
@@ -293,7 +317,7 @@ export function useSheetDrag(options: UseSheetDragOptions = {}): {
       }
       setDragging(false);
     },
-    [free, publishHeight]
+    [free, damped, publishHeight]
   );
 
   const onPointerDown = useCallback(
@@ -330,6 +354,7 @@ export function useSheetDrag(options: UseSheetDragOptions = {}): {
         active: false,
         fromGrabber,
         fromStage,
+        startedAtTop: scrollTopOf(el) <= AT_TOP_PX,
       };
 
       if (fromGrabber) {
@@ -378,6 +403,12 @@ export function useSheetDrag(options: UseSheetDragOptions = {}): {
         if (dy > 0 && !session.fromGrabber && !atTop) {
           return;
         }
+        // Damped: a fling that scrolls the list back to the top must not
+        // carry on into collapsing the sheet; start a new pull for that.
+        if (damped && dy > 0 && !session.fromGrabber && !session.startedAtTop) {
+          dragRef.current = null;
+          return;
+        }
         if (dy < 0 || session.fromGrabber || atTop) {
           // Re-base height when collapsing after the list scrolled to top mid-gesture.
           if (dy > 0 && !session.fromGrabber) {
@@ -400,7 +431,7 @@ export function useSheetDrag(options: UseSheetDragOptions = {}): {
 
       e.preventDefault();
       const snaps = heightsRef.current;
-      const minH = snaps.peek * 0.85;
+      const minH = snaps.peek * minFactor;
       // dy > 0 (finger down) → smaller height. dy < 0 → taller.
       const nextH = Math.max(minH, Math.min(snaps.full, session.startHeight - dy));
       heightRef.current = nextH;
@@ -428,7 +459,7 @@ export function useSheetDrag(options: UseSheetDragOptions = {}): {
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onUp);
     };
-  }, [canDrag, endDrag]);
+  }, [canDrag, endDrag, damped, minFactor]);
 
   const setNode = useCallback(
     (node: HTMLElement | null) => {
@@ -446,7 +477,7 @@ export function useSheetDrag(options: UseSheetDragOptions = {}): {
         publishHeight(start, softZone(start, next), false);
       } else {
         // Remeasure only — do not yank the sheet back up after a user collapse.
-        const clamped = Math.max(next.peek * 0.85, Math.min(next.full, heightRef.current));
+        const clamped = Math.max(next.peek * minFactor, Math.min(next.full, heightRef.current));
         publishHeight(clamped, softZone(clamped, next), false);
       }
     },

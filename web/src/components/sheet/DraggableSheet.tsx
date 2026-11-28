@@ -20,6 +20,8 @@ interface DraggableSheetProps {
   overlay?: boolean;
   /** Only the grabber / `[data-sheet-drag]` header resizes; body only scrolls. */
   grabberOnly?: boolean;
+  /** Calmer drag: no dip under peek, little inertia (see useSheetDrag). */
+  damped?: boolean;
 }
 
 export function DraggableSheet({
@@ -35,6 +37,7 @@ export function DraggableSheet({
   snap: controlledSnap,
   overlay = true,
   grabberOnly = false,
+  damped = false,
 }: DraggableSheetProps) {
   const { bind, snap, forceSnap, dragging } = useSheetDrag({
     initialSnap: controlledSnap ?? initialSnap,
@@ -44,6 +47,7 @@ export function DraggableSheet({
     onSnapChange,
     onHeightChange,
     grabberOnly,
+    damped,
   });
 
   useEffect(() => {

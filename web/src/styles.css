@@ -3829,6 +3829,8 @@ select {
 /* ------------------------------------------------------------ nearby / stations sheet */
 
 .sheet--stations {
+  /* Higher floor than other sheets: the header and first stop stay in view. */
+  --sheet-peek: 40vh;
   display: flex;
   flex-direction: column;
   overflow: hidden;

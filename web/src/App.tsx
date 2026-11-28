@@ -1599,6 +1599,7 @@ export default function App() {
           className="sheet--stations"
           withNav
           overlay
+          damped
           behavior="free"
           initialSnap="half"
           snap={nearbySnap}
