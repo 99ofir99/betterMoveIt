@@ -46,6 +46,8 @@ interface MapCanvasProps {
   /** Tap on a grey alternative route → its card index. */
   onGhostClick?: (index: number) => void;
   vehicles?: VehiclePosition[];
+  /** Faint line where each journey bus drives before the boarding stop ([lat, lon][] each). */
+  approachLines?: [number, number][][];
   /**
    * When set, non-active journey legs are dimmed to this leg index.
    * Used during active trip mode to focus on the current leg.
@@ -203,6 +205,7 @@ export function MapCanvas({
   ghostJourneyIndices,
   onGhostClick,
   vehicles = [],
+  approachLines = [],
   activeLegIndex = null,
   followUser = false,
   focusLegIndex = null,
@@ -635,6 +638,51 @@ export function MapCanvas({
     if (map.isStyleLoaded()) draw();
     else map.once('load', draw);
   }, [ghostJourneyPolylines, styleEpoch]);
+
+  // Where the bus comes from before the boarding stop, so approaching live buses
+  // sit on a visible line instead of floating beside the route.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    const srcId = 'journey-approach';
+    const draw = () => {
+      const fc: GeoJSON.FeatureCollection = {
+        type: 'FeatureCollection',
+        features: approachLines
+          .filter((c) => c.length >= 2)
+          .map((c) => ({
+            type: 'Feature' as const,
+            properties: {},
+            geometry: {
+              type: 'LineString' as const,
+              coordinates: c.map(([lat, lon]) => [lon, lat]),
+            },
+          })),
+      };
+      const src = map.getSource(srcId) as maplibregl.GeoJSONSource | undefined;
+      if (src) {
+        src.setData(fc);
+        return;
+      }
+      if (!fc.features.length) return;
+      map.addSource(srcId, { type: 'geojson', data: fc });
+      const beforeId = map
+        .getStyle()
+        .layers?.find((l) => l.id.startsWith('journey-') && l.id !== srcId)?.id;
+      map.addLayer(
+        {
+          id: srcId,
+          type: 'line',
+          source: srcId,
+          layout: { 'line-cap': 'round', 'line-join': 'round' },
+          paint: { 'line-color': '#4db6ac', 'line-width': 4, 'line-opacity': 0.38 },
+        },
+        beforeId,
+      );
+    };
+    if (map.isStyleLoaded()) draw();
+    else map.once('load', draw);
+  }, [approachLines, styleEpoch]);
 
   // Journey geometry: one line per transit leg, dashed for walking.
   useEffect(() => {

@@ -45,6 +45,8 @@ import { BestTimeCard } from "./components/results/BestTimeCard";
 import { Icon } from "./components/icons/Icon";
 import { useServiceAlerts } from "./lib/useServiceAlerts";
 import { useVehicles } from "./lib/useVehicles";
+import { useLegShapes } from "./lib/useLegShapes";
+import { snapVehiclesToTracks, type VehicleTrack } from "./lib/snapVehicles";
 import { useActiveTrip } from "./lib/useActiveTrip";
 import type { Journey, LatLon, Line, Place, Stop, TabName } from "./types";
 import { rankJourneys, type SortMode } from "./lib/sort";
@@ -276,7 +278,7 @@ export default function App() {
   const [liveToast, setLiveToast] = useState<LiveToastState | null>(null);
   const [liveFocus, setLiveFocus] = useState<{ key: number; near: LatLon | null } | null>(null);
 
-  const vehicles = useMemo(
+  const shownVehicles = useMemo(
     () =>
       prioritizeVehicles(rawVehicles, {
         near: state.userLocation ?? state.center,
@@ -293,6 +295,20 @@ export default function App() {
       state.center.lon,
     ],
   );
+  // Put the buses physically on the drawn line (and drop other variants of a journey line).
+  const mapJourney = activeTab === "directions" ? activeJourney : null;
+  const legShapes = useLegShapes(mapJourney);
+  const approachLines = useMemo(
+    () => legShapes.map((s) => s.approach).filter((c) => c.length >= 2),
+    [legShapes],
+  );
+  const vehicles = useMemo(() => {
+    const tracks: VehicleTrack[] = legShapes.map((s) => s.track);
+    if (lineGeometry && lineGeometry.length >= 2 && focusedLineKeys.length) {
+      tracks.push({ keys: focusedLineKeys, coords: lineGeometry });
+    }
+    return snapVehiclesToTracks(shownVehicles, tracks, [...favoriteLineKeys, ...focusedLineKeys]);
+  }, [shownVehicles, legShapes, lineGeometry, focusedLineKeys, favoriteLineKeys]);
   const vehiclesCountRef = useRef(0);
   vehiclesCountRef.current = vehicles.length;
   /** Buses shown on the Live location button (only when tracking is on). */
@@ -1041,6 +1057,7 @@ export default function App() {
           ghostJourneyIndices={journeyGhostIndices}
           onGhostClick={tripLive ? undefined : focusJourneyFromMap}
           vehicles={vehicles}
+          approachLines={approachLines}
           activeLegIndex={tripLive ? (activeTrip?.legIndex ?? null) : null}
           followUser={
             tripLive &&
