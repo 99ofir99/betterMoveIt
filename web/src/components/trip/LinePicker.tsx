@@ -3,8 +3,10 @@
  * Rendered as an overlay inside .ld-shell when the user taps "Change" in
  * TransitRideCard. Visually matches Moovit's line-picker bottom sheet.
  */
+import { useRef } from 'react';
 import { formatRailFinalCity } from '../../lib/lineCategory';
 import { isHeavyRailRoute, railTrainNumber } from '../../lib/railLabel';
+import { useAnimatedClose } from '../../lib/useAnimatedClose';
 import { RouteBadge } from '../common/RouteBadge';
 import { Icon } from '../icons/Icon';
 import type { RouteInfo } from '../../types';
@@ -17,36 +19,51 @@ export interface LinePickerProps {
 }
 
 export function LinePicker({ alternatives, onPick, onClose }: LinePickerProps) {
+  const afterCloseRef = useRef<() => void>(() => onClose());
+  const { closing, requestClose, closeClassName } = useAnimatedClose(() => {
+    afterCloseRef.current();
+  });
+
   if (alternatives.length === 0) return null;
 
+  const beginClose = () => {
+    if (closing) return;
+    afterCloseRef.current = () => onClose();
+    requestClose();
+  };
+
+  const beginPick = (route: RouteInfo) => {
+    if (closing) return;
+    afterCloseRef.current = () => onPick(route);
+    requestClose();
+  };
+
   return (
-    /* Backdrop — tap outside to dismiss */
     <div
-      className="ld-line-picker-backdrop"
+      className={`ld-line-picker-backdrop ${closeClassName}`.trim()}
       role="presentation"
-      onClick={onClose}
+      onClick={beginClose}
     >
-      {/* Sheet — stop propagation so inner taps don't close */}
       <div
         className="ld-line-picker"
         role="dialog"
         aria-modal="true"
-        aria-label={t("Choose your line")}
+        aria-label={t('Choose your line')}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="ld-line-picker__header">
-          <span className="ld-line-picker__title">{t("What line are you on?")}</span>
+          <span className="ld-line-picker__title">{t('What line are you on?')}</span>
           <button
             type="button"
             className="ld-line-picker__close"
-            aria-label={t("Close line picker")}
-            onClick={onClose}
+            aria-label={t('Close line picker')}
+            onClick={beginClose}
           >
             <Icon name="close" size={18} />
           </button>
         </div>
 
-        <ul className="ld-line-picker__list" role="listbox" aria-label={t("Available lines")}>
+        <ul className="ld-line-picker__list" role="listbox" aria-label={t('Available lines')}>
           {alternatives.map((route) => (
             <li
               key={`${route.index}-${route.shortName}`}
@@ -56,7 +73,7 @@ export function LinePicker({ alternatives, onPick, onClose }: LinePickerProps) {
               <button
                 type="button"
                 className="ld-line-picker__row"
-                onClick={() => onPick(route)}
+                onClick={() => beginPick(route)}
               >
                 <RouteBadge
                   label={railTrainNumber(route)}

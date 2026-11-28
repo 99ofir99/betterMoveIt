@@ -61,7 +61,6 @@ import {
   journeyHasLiveTrackableLeg,
   lineKeysForNextLiveLeg,
   lineKeysFromFavoriteLines,
-  lineKeysFromJourneys,
   liveKeyLabel,
   liveKeysForRoute,
   prioritizeVehicles,
@@ -123,6 +122,12 @@ export default function App() {
   const [selectedLineId, setSelectedLineId] = useState<string | null>(null);
   /** Match tokens for the line currently open in Line Detail (shown even before favourite). */
   const [focusedLineKeys, setFocusedLineKeys] = useState<string[]>([]);
+  /**
+   * Bumped whenever line focus is cleared or replaced. In-flight `openLine`
+   * responses must match this generation or they re-inject a closed line's
+   * buses into Live location (e.g. briefly opened 82 keeps tracking forever).
+   */
+  const lineFocusGenRef = useRef(0);
   const [lineGeometry, setLineGeometry] = useState<[number, number][] | null>(null);
   const [favTick, setFavTick] = useState(0);
   const [liveBuses, setLiveBuses] = useState(() => loadSettings().showLiveBuses);
@@ -241,19 +246,43 @@ export default function App() {
   const activeJourney: Journey | null =
     journeys[state.selectedJourney]?.journey ?? journeys[0]?.journey ?? null;
 
-  // Live buses: favourites + trip lines + the line currently open on the map.
-  const journeyLineKeys = useMemo(
-    () =>
-      lineKeysFromJourneys([
-        activeTab === "directions" ? activeJourney : null,
-        activeTrip?.journey,
-      ]),
-    [activeTab, activeJourney, activeTrip?.journey],
-  );
+  // Live buses on the map: favourites + next boardable trip/result leg + open line.
+  // Never dump every leg of a leftover plan — that painted random transfer buses
+  // (e.g. 82) long after the user left the results sheet.
+  const journeyLineKeys = useMemo(() => {
+    const keys: string[] = [];
+    if (activeTrip?.journey) {
+      keys.push(
+        ...lineKeysForNextLiveLeg(
+          activeTrip.journey,
+          activeTrip.legIndex ?? 0,
+          activeTrip.transitAlternatives,
+        ),
+      );
+    }
+    // Planned itinerary only while results/detail are open — not on stop/home leftovers.
+    if (activeTab === "directions" && state.panel === "journeys" && !tripActive && activeJourney) {
+      const card = journeys[state.selectedJourney] ?? journeys[0];
+      keys.push(...lineKeysForNextLiveLeg(activeJourney, 0, card?.transitAlternatives));
+    }
+    return keys;
+  }, [
+    activeTab,
+    state.panel,
+    state.selectedJourney,
+    activeJourney,
+    activeTrip?.journey,
+    activeTrip?.legIndex,
+    activeTrip?.transitAlternatives,
+    tripActive,
+    journeys,
+  ]);
   const preferredLineKeys = useMemo(() => {
-    const keys = [...favoriteLineKeys, ...journeyLineKeys, ...focusedLineKeys];
+    // focusedLineKeys only apply while Line Detail is open — never after close.
+    const focused = selectedLineId ? focusedLineKeys : [];
+    const keys = [...favoriteLineKeys, ...journeyLineKeys, ...focused];
     return [...new Set(keys.map((k) => k.trim()).filter(Boolean))];
-  }, [favoriteLineKeys, journeyLineKeys, focusedLineKeys]);
+  }, [favoriteLineKeys, journeyLineKeys, focusedLineKeys, selectedLineId]);
 
   // Prefetch whenever we have lines to track — markers appear as soon as any map shows.
   const showVehicles = liveBuses && preferredLineKeys.length > 0;
@@ -484,6 +513,7 @@ export default function App() {
   }, [activeTab]);
 
   const closeLine = useCallback(() => {
+    lineFocusGenRef.current += 1;
     setSelectedLineId(null);
     setFocusedLineKeys([]);
     setLineGeometry(null);
@@ -586,9 +616,7 @@ export default function App() {
       captureLiveReturn();
       startTrip(pendingLineRide);
       setPendingLineRide(null);
-      setSelectedLineId(null);
-      setFocusedLineKeys([]);
-      setLineGeometry(null);
+      closeLine();
       setActiveTab("directions");
       setTripMinimized(false);
       setShowJourneyDetail(false);
@@ -597,7 +625,7 @@ export default function App() {
       return;
     }
     doStartTrip();
-  }, [captureLiveReturn, doStartTrip, pendingLineRide, startTrip]);
+  }, [captureLiveReturn, closeLine, doStartTrip, pendingLineRide, startTrip]);
 
   /** Expand the minimized PiP back into full Live Directions. */
   const handleExpandTrip = useCallback(() => {
@@ -705,6 +733,8 @@ export default function App() {
    * Pressing again re-finds them; the LIVE chip's ✕ turns tracking off.
    */
   const requestLiveFocus = useCallback((near: LatLon | null, preferredKeys?: string[]) => {
+    // Unlock my-location follow immediately so the zoom isn't eaten by the next GPS easeTo.
+    setMapUserPanned(true);
     setLiveBuses(true);
     saveSettings({ showLiveBuses: true });
     const key = Date.now();
@@ -771,11 +801,15 @@ export default function App() {
     activeTrip?.transitAlternatives,
   ]);
 
-  /** Recenter + unlock compass (iOS needs a gesture for heading). */
+  /** Recenter + unlock compass (iOS needs a gesture for heading). Re-locks follow in a live trip. */
   const handleLocate = useCallback(async () => {
+    if (tripLive) {
+      setMapUserPanned(false);
+      setTripFocusLegIndex(null);
+    }
     await requestCompassPermission();
     await state.locate();
-  }, [state]);
+  }, [state, tripLive]);
 
   /** Called when user pages the LegPager dots during active trip. */
   const handleSelectTripLeg = useCallback((legIndex: number) => {
@@ -822,17 +856,16 @@ export default function App() {
     (stop: Stop) => {
       state.openStop(stop);
       setActiveTab(activeTab === "nearby" ? "nearby" : "directions");
-      setSelectedLineId(null);
-      setFocusedLineKeys([]);
-      setLineGeometry(null);
+      closeLine();
       setShowSearch(false);
     },
-    [state, activeTab],
+    [state, activeTab, closeLine],
   );
 
   const openLine = useCallback(async (line: Line | string) => {
     const id = typeof line === "string" ? line : line.id;
     // Never match by route index / bare name: R1 is GTFS "1" and would pull in bus 1.
+    const gen = ++lineFocusGenRef.current;
     setSelectedLineId(id);
     setFocusedLineKeys(typeof line === "string" ? [] : liveKeysForRoute(line));
     setLineSheetPeek(false);
@@ -843,9 +876,12 @@ export default function App() {
     saveSettings({ showLiveBuses: true });
     try {
       const detail = await api.lineDetail(id);
+      // Sheet closed / another line opened while we waited — do not revive tracking.
+      if (gen !== lineFocusGenRef.current) return;
       setLineGeometry(detail.geometry ?? null);
       if (detail.line) setFocusedLineKeys(liveKeysForRoute(detail.line));
     } catch {
+      if (gen !== lineFocusGenRef.current) return;
       setLineGeometry(null);
     }
   }, []);
@@ -1117,63 +1153,21 @@ export default function App() {
         />
       )}
 
-      {showDirectionsSheet && state.panel === "journeys" && showJourneyDetail && activeJourney ? (
-        <>
-          <header className="directions-topbar">
-            <button
-              type="button"
-              className="icon-button icon-button--ghost directions-topbar__back"
-              onClick={goBack}
-              aria-label={t("Back")}
-            >
-              <Icon name="arrow-back" />
-            </button>
-            <h1 className="directions-topbar__title">{t("Directions")}</h1>
-          </header>
-          <DraggableSheet
-            ariaLabel={t("Directions")}
-            className="sheet--directions"
-            withNav
-            overlay
-            behavior="free"
-            initialSnap="peek"
-            snap={detailSnap}
-            onSnapChange={setDetailSnap}
-          >
-            <DirectionsSheet
-              journey={activeJourney}
-              transitAlternatives={
-                journeys[state.selectedJourney]?.transitAlternatives ??
-                journeys[0]?.transitAlternatives
-              }
-              departNow={state.when === "now"}
-              onEarlier={() => shiftPlanByMinutes(-20)}
-              onLater={() => shiftPlanByMinutes(20)}
-              onStartTrip={handleStartTrip}
-              onToggleLiveBuses={
-                journeyHasLiveTrackableLeg(activeJourney) ? handleDirectionsLive : undefined
-              }
-              liveBusesActive={liveBuses}
-              liveBusCount={liveBusCount}
-              onShare={() => void shareTrip()}
-              onStopClick={async (stopId) => {
-                const detail = await api.stopDetail(stopId).catch(() => null);
-                if (detail) state.openStop(detail.stop);
-              }}
-            />
-          </DraggableSheet>
-        </>
-      ) : showDirectionsSheet && state.panel === "journeys" ? (
+      {/* Keep results mounted while a journey is open so scroll + compact sticky
+          header survive enter/exit (unmount used to orphan the scroll listener). */}
+      {showDirectionsSheet && state.panel === "journeys" && (
         <DraggableSheet
           ariaLabel={t("Trip results")}
+          className={showJourneyDetail ? "sheet--parked" : undefined}
           withNav
           overlay
           behavior="free"
           initialSnap="half"
           snap={resultsSnap}
           onSnapChange={setResultsSnap}
+          enabled={!showJourneyDetail}
         >
-          <div className="results" ref={resultsRef}>
+          <div className="results" ref={resultsRef} aria-hidden={showJourneyDetail}>
             {/* Top of the results: the full from/to card and time row scroll away
                 normally; the filter chips pin to the top, and a one-line from → to
                 summary fades in above them. Nothing changes size, so no jump. */}
@@ -1210,8 +1204,8 @@ export default function App() {
               <button
                 type="button"
                 className="results-sticky__summary"
-                tabIndex={resultsCompact ? 0 : -1}
-                aria-hidden={!resultsCompact}
+                tabIndex={resultsCompact && !showJourneyDetail ? 0 : -1}
+                aria-hidden={!resultsCompact || showJourneyDetail}
                 onClick={() => resultsRef.current?.closest(".sheet")?.scrollTo({ top: 0, behavior: "smooth" })}
               >
                 <span className="results-sticky__route" dir="auto">
@@ -1281,7 +1275,55 @@ export default function App() {
             )}
           </div>
         </DraggableSheet>
-      ) : showDirectionsSheet ? (
+      )}
+
+      {showDirectionsSheet && state.panel === "journeys" && showJourneyDetail && activeJourney ? (
+        <>
+          <header className="directions-topbar">
+            <button
+              type="button"
+              className="icon-button icon-button--ghost directions-topbar__back"
+              onClick={goBack}
+              aria-label={t("Back")}
+            >
+              <Icon name="arrow-back" />
+            </button>
+            <h1 className="directions-topbar__title">{t("Directions")}</h1>
+          </header>
+          <DraggableSheet
+            ariaLabel={t("Directions")}
+            className="sheet--directions"
+            withNav
+            overlay
+            behavior="free"
+            initialSnap="peek"
+            snap={detailSnap}
+            onSnapChange={setDetailSnap}
+          >
+            <DirectionsSheet
+              journey={activeJourney}
+              transitAlternatives={
+                journeys[state.selectedJourney]?.transitAlternatives ??
+                journeys[0]?.transitAlternatives
+              }
+              departNow={state.when === "now"}
+              onEarlier={() => shiftPlanByMinutes(-20)}
+              onLater={() => shiftPlanByMinutes(20)}
+              onStartTrip={handleStartTrip}
+              onToggleLiveBuses={
+                journeyHasLiveTrackableLeg(activeJourney) ? handleDirectionsLive : undefined
+              }
+              liveBusesActive={liveBuses}
+              liveBusCount={liveBusCount}
+              onShare={() => void shareTrip()}
+              onStopClick={async (stopId) => {
+                const detail = await api.stopDetail(stopId).catch(() => null);
+                if (detail) state.openStop(detail.stop);
+              }}
+            />
+          </DraggableSheet>
+        </>
+      ) : showDirectionsSheet && state.panel !== "journeys" ? (
         <section
           className={`sheet sheet--with-nav${state.panel === "stop" ? " sheet--stop-detail" : ""}`}
           aria-label={t("Trip planner")}
@@ -1377,20 +1419,20 @@ export default function App() {
         >
           <LineDetailPanel
             lineId={selectedLineId}
-            onClose={() => {
-              setSelectedLineId(null);
-              setFocusedLineKeys([]);
-              setLineGeometry(null);
-              setLineSheetPeek(false);
-            }}
+            onClose={closeLine}
             onOpenStop={openStop}
             onGeometryChange={setLineGeometry}
             onSwitchLine={(id) => void openLine(id)}
-            onLineLoaded={(line) => setFocusedLineKeys(liveKeysForRoute(line))}
+            onLineLoaded={(line) => {
+              // Ignore late loads after the sheet was closed or switched.
+              if (line.id !== selectedLineId && String(line.index) !== selectedLineId) return;
+              setFocusedLineKeys(liveKeysForRoute(line));
+            }}
             onLiveLocation={(stop) => {
               // Lower the sheet so the buses heading to this stop are visible.
               setLineSheetPeek(true);
-              requestLiveFocus(stop);
+              // Scope the blink to this line only — never a closer leftover favourite/plan bus.
+              requestLiveFocus(stop, focusedLineKeys);
             }}
             onStartLineRide={(journey) => {
               if (tripActive) {
@@ -1400,9 +1442,7 @@ export default function App() {
               }
               captureLiveReturn();
               startTrip(journey);
-              setSelectedLineId(null);
-              setFocusedLineKeys([]);
-              setLineGeometry(null);
+              closeLine();
               setActiveTab("directions");
               setTripMinimized(false);
               setShowJourneyDetail(false);
@@ -1419,9 +1459,7 @@ export default function App() {
           onTabChange={(tab) => {
             setActiveTab(tab);
             if (tab !== "lines") {
-              setSelectedLineId(null);
-              setFocusedLineKeys([]);
-              setLineGeometry(null);
+              closeLine();
             }
             if (tab !== "directions" && tab !== "nearby") {
               state.clearStop();

@@ -4,6 +4,10 @@
  * Uses window-level non-passive pointer listeners so iOS/Android (ngrok PWA)
  * can preventDefault once the gesture locks to X. Vertical motion is released
  * to the sheet / stop-list scroll.
+ *
+ * Settled pages use transform:none (and CSS hides neighbors). A permanent
+ * translate3d + will-change:transform on the tall ride stop-list left a
+ * compositor ghost on the map that mirrored sheet height while dragging.
  */
 
 import {
@@ -18,6 +22,7 @@ import {
 const AXIS_LOCK_PX = 6;
 const PAGE_THRESHOLD = 0.18;
 const FLICK_VX = 0.35;
+const SETTLE_MS = 280;
 
 type Axis = 'x' | 'y' | null;
 
@@ -40,14 +45,25 @@ function isInteractive(target: EventTarget | null): boolean {
   return Boolean(el?.closest('button, a, input, select, textarea, summary, [role="button"]'));
 }
 
+function isRtl(el: Element): boolean {
+  return getComputedStyle(el).direction === 'rtl';
+}
+
+/** Logical pager offset → physical translateX (RTL flips). */
+function physicalX(logical: number, rtl: boolean): number {
+  return logical * (rtl ? -1 : 1);
+}
+
 export function useLegStageScroll(
   viewIndex: number,
   legCount: number,
   onSelect: (index: number) => void
 ) {
   const viewportRef = useRef<HTMLDivElement | null>(null);
+  const trackRef = useRef<HTMLDivElement | null>(null);
   const dragRef = useRef<DragSession | null>(null);
   const viewIndexRef = useRef(viewIndex);
+  const prevIndexRef = useRef(viewIndex);
   const onSelectRef = useRef(onSelect);
   const legCountRef = useRef(legCount);
   const [width, setWidth] = useState(0);
@@ -58,6 +74,28 @@ export function useLegStageScroll(
   viewIndexRef.current = viewIndex;
   onSelectRef.current = onSelect;
   legCountRef.current = legCount;
+
+  const sliding = paging || dragOffset != null || animating;
+
+  /** Sync-write track transform so neighbors can un-hide without a flash. */
+  const armTrackTransform = useCallback((logicalOffset: number) => {
+    const viewport = viewportRef.current;
+    const track = trackRef.current;
+    if (!viewport || !track) return;
+    const px = physicalX(logicalOffset, isRtl(viewport));
+    track.style.transform = `translate3d(${px}px, 0, 0)`;
+    track.style.transition = 'none';
+    track.style.willChange = 'transform';
+    viewport.classList.add('is-sliding');
+  }, []);
+
+  const clearTrackInline = useCallback(() => {
+    const track = trackRef.current;
+    if (!track) return;
+    track.style.transform = '';
+    track.style.transition = '';
+    track.style.willChange = '';
+  }, []);
 
   useLayoutEffect(() => {
     const el = viewportRef.current;
@@ -80,24 +118,62 @@ export function useLegStageScroll(
     };
   }, [legCount]);
 
-  // Settle onto the programmed page when dots / active leg change (no finger).
+  // Dot / programmatic page change: seed from the previous page, then animate.
   useEffect(() => {
-    if (dragRef.current) return;
-    setDragOffset(null);
-    setAnimating(true);
-    const t = window.setTimeout(() => setAnimating(false), 280);
-    return () => window.clearTimeout(t);
-  }, [viewIndex, legCount]);
+    if (dragRef.current) {
+      prevIndexRef.current = viewIndex;
+      return;
+    }
+    const from = prevIndexRef.current;
+    prevIndexRef.current = viewIndex;
+    if (from === viewIndex) return;
 
-  const finishTo = useCallback((index: number) => {
-    const max = Math.max(0, legCountRef.current - 1);
-    const clamped = Math.max(0, Math.min(max, index));
-    setDragOffset(null);
-    setPaging(false);
+    const w = width || viewportRef.current?.clientWidth || 0;
+    if (w <= 0) {
+      setDragOffset(null);
+      setAnimating(false);
+      clearTrackInline();
+      return;
+    }
+
+    // Show all pages at the old offset first (no transition), then slide.
+    armTrackTransform(-from * w);
+    setDragOffset(-from * w);
     setAnimating(true);
-    window.setTimeout(() => setAnimating(false), 280);
-    if (clamped !== viewIndexRef.current) onSelectRef.current(clamped);
-  }, []);
+    setPaging(false);
+
+    let settleTimer = 0;
+    const raf = requestAnimationFrame(() => {
+      clearTrackInline();
+      setDragOffset(null); // → settled offset for viewIndex, with CSS transition
+      settleTimer = window.setTimeout(() => {
+        setAnimating(false);
+        clearTrackInline();
+      }, SETTLE_MS);
+    });
+
+    return () => {
+      cancelAnimationFrame(raf);
+      if (settleTimer) window.clearTimeout(settleTimer);
+    };
+  }, [viewIndex, legCount, width, armTrackTransform, clearTrackInline]);
+
+  const finishTo = useCallback(
+    (index: number) => {
+      const max = Math.max(0, legCountRef.current - 1);
+      const clamped = Math.max(0, Math.min(max, index));
+      setDragOffset(null);
+      setPaging(false);
+      setAnimating(true);
+      prevIndexRef.current = clamped;
+      window.setTimeout(() => {
+        setAnimating(false);
+        clearTrackInline();
+      }, SETTLE_MS);
+      if (clamped !== viewIndexRef.current) onSelectRef.current(clamped);
+    },
+    [clearTrackInline]
+  );
 
   // Native listeners — React synthetic events cannot reliably preventDefault on mobile.
   useEffect(() => {
@@ -119,7 +195,7 @@ export function useLegStageScroll(
         velocityX: 0,
         axis: null,
         width: w,
-        sign: getComputedStyle(viewport).direction === 'rtl' ? -1 : 1,
+        sign: isRtl(viewport) ? -1 : 1,
       };
     };
 
@@ -145,6 +221,8 @@ export function useLegStageScroll(
           setPaging(false);
           return;
         }
+        // Arm transform BEFORE React shows neighbor pages (avoids flash to page 0).
+        armTrackTransform(session.originOffset);
         setPaging(true);
         try {
           viewport.setPointerCapture(e.pointerId);
@@ -174,6 +252,7 @@ export function useLegStageScroll(
       if (session.axis !== 'x') {
         setDragOffset(null);
         setPaging(false);
+        clearTrackInline();
         return;
       }
 
@@ -202,28 +281,36 @@ export function useLegStageScroll(
       window.removeEventListener('pointerup', onPointerUp);
       window.removeEventListener('pointercancel', onPointerUp);
     };
-  }, [finishTo, legCount]);
+  }, [finishTo, legCount, armTrackTransform, clearTrackInline]);
 
   const settled = width > 0 ? -viewIndex * width : 0;
-  // Offsets are logical (page 0 at 0, later pages negative); RTL lays pages
-  // leftwards, so the physical shift is mirrored there.
   const rtl =
     typeof document !== 'undefined' && document.documentElement.dir === 'rtl';
-  const physical = (dragOffset != null ? dragOffset : settled) * (rtl ? -1 : 1);
-  // Track stays viewport-width; each page is flex: 0 0 100% of that.
+  const physical = physicalX(dragOffset != null ? dragOffset : settled, rtl);
+
+  // Settled: no transform layer. Sliding: translate the track.
   // Do NOT set track width to N×viewport — that makes page 100% = all pages.
-  const trackStyle: CSSProperties = {
-    transform: `translate3d(${physical}px, 0, 0)`,
-    transition:
-      dragOffset != null || !animating
-        ? 'none'
-        : 'transform 0.28s cubic-bezier(0.22, 1, 0.36, 1)',
-  };
+  const trackStyle: CSSProperties = sliding
+    ? {
+        transform: `translate3d(${physical}px, 0, 0)`,
+        transition:
+          dragOffset != null || !animating
+            ? 'none'
+            : `transform ${SETTLE_MS / 1000}s cubic-bezier(0.22, 1, 0.36, 1)`,
+      }
+    : {
+        transform: 'none',
+        transition: 'none',
+      };
 
   return {
     viewportRef,
+    trackRef,
     trackStyle,
+    /** Finger mid-swipe (axis locked to X). */
     dragging: paging || dragOffset != null,
+    /** Finger swipe OR programmatic page animation — keep neighbor pages mounted. */
+    sliding,
     /** No React pointer bind — native listeners own the gesture. */
     bind: {},
   };

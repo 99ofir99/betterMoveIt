@@ -26,15 +26,33 @@ export function useCompactOnScroll(
       setCompact(false);
       return;
     }
-    const el = ref.current?.closest<HTMLElement>(scroller);
-    if (!el) return;
+
+    let el: HTMLElement | null = null;
+    let raf = 0;
+
     const onScroll = () => {
+      if (!el) return;
       const at = threshold?.();
-      setCompact((c) => (at != null ? el.scrollTop > at : nextCompact(c, el.scrollTop)));
+      setCompact((c) => (at != null ? el!.scrollTop > at : nextCompact(c, el!.scrollTop)));
     };
-    el.addEventListener('scroll', onScroll, { passive: true });
-    onScroll();
-    return () => el.removeEventListener('scroll', onScroll);
+
+    const attach = () => {
+      el = ref.current?.closest<HTMLElement>(scroller) ?? null;
+      if (!el) {
+        // Ref not committed yet (first paint / remount) — try again next frame.
+        raf = requestAnimationFrame(attach);
+        return;
+      }
+      el.addEventListener('scroll', onScroll, { passive: true });
+      onScroll();
+    };
+
+    attach();
+
+    return () => {
+      cancelAnimationFrame(raf);
+      el?.removeEventListener('scroll', onScroll);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- threshold reads refs
   }, [ref, active, scroller]);
   return compact;

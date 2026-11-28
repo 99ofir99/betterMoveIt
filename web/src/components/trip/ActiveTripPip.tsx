@@ -73,6 +73,7 @@ export function ActiveTripPip({ state, onExpand, onClose }: ActiveTripPipProps) 
   const [size, setSize] = useState({ w: 228, h: 96 });
   const [controlsOpen, setControlsOpen] = useState(false);
   const [exitMode, setExitMode] = useState<PipExitMode>(null);
+  const [entering, setEntering] = useState(true);
   const actionLockRef = useRef(false);
   const exitTimerRef = useRef<number | null>(null);
   const drag = usePipDrag(size.w, size.h);
@@ -176,6 +177,7 @@ export function ActiveTripPip({ state, onExpand, onClose }: ActiveTripPipProps) 
 
   const className = [
     'trip-pip',
+    entering ? 'is-entering' : '',
     drag.dragging ? 'is-dragging' : '',
     drag.tucked ? 'is-tucked' : '',
     drag.tuckSide ? `is-tucked-${drag.tuckSide}` : '',
@@ -193,6 +195,10 @@ export function ActiveTripPip({ state, onExpand, onClose }: ActiveTripPipProps) 
       style={{ left: drag.position.x, top: drag.position.y }}
       onPointerDown={handleRootPointerDown}
       onPointerUp={handleRootPointerUp}
+      onAnimationEnd={(e) => {
+        if (e.target !== e.currentTarget) return;
+        if (entering) setEntering(false);
+      }}
       role="dialog"
       aria-label={t('Active trip: {title}. {detail}. Arrive {time}', { title: pip.title, detail: pip.detail, time: pip.arriveRelative })}
     >

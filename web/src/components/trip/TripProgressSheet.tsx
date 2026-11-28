@@ -333,10 +333,20 @@ export function TripProgressSheet({
             </div>
           ) : (
             <div
-              className={`ld-stage${stageScroll.dragging ? ' is-paging' : ''}`}
+              className={[
+                'ld-stage',
+                stageScroll.dragging ? 'is-paging' : '',
+                stageScroll.sliding ? 'is-sliding' : '',
+              ]
+                .filter(Boolean)
+                .join(' ')}
               ref={stageScroll.viewportRef}
             >
-              <div className="ld-stage__track" style={stageScroll.trackStyle}>
+              <div
+                className="ld-stage__track"
+                ref={stageScroll.trackRef}
+                style={stageScroll.trackStyle}
+              >
                 {stages.map((s, i) => (
                   <div
                     className="ld-stage__page"
