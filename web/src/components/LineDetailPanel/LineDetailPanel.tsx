@@ -151,6 +151,8 @@ export function LineDetailPanel({
           onSelectStop={handleSelectStop}
           onLiveLocation={liveHandler}
           onTimetable={onOpenTimetable}
+          lineIndex={Number.isFinite(Number(lineId)) ? Number(lineId) : undefined}
+          direction={s.data.direction}
         />
       )}
 

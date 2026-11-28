@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { friendlyError } from '../../lib/friendlyError';
 import { api } from '../../lib/api';
 import type { LatLon, NearbyStopBoard } from '../../types';
+import { readNearbyBoard, saveNearbyBoard, usableNearbyBoard } from '../../lib/nearbyBoardCache';
 
 /** ~100m — ignore GPS jitter so watchPosition doesn't refetch every tick. */
 const FETCH_DELTA = 0.0009;
@@ -24,8 +25,13 @@ function outsideCoverage(
 }
 
 export function useNearbyTab(center: LatLon, locating: boolean) {
-  const [stops, setStops] = useState<NearbyStopBoard[]>([]);
-  const [loading, setLoading] = useState(true);
+  // Show the last board made around here at once; the fetch below refreshes it
+  // in the background instead of blanking the list behind a loader.
+  const [stops, setStops] = useState<NearbyStopBoard[]>(
+    () => usableNearbyBoard(readNearbyBoard(), center) ?? [],
+  );
+  const [loading, setLoading] = useState(() => stops.length === 0);
+  const shownRef = useRef(stops.length > 0);
   const [error, setError] = useState<string | null>(null);
   const [outOfCoverage, setOutOfCoverage] = useState(false);
   /** Stable origin for board fetch — advances on ~100m move or explicit Locate. */
@@ -34,11 +40,19 @@ export function useNearbyTab(center: LatLon, locating: boolean) {
   const wasLocatingRef = useRef(false);
 
   const load = useCallback(async (lat: number, lon: number, signal?: AbortSignal) => {
-    setLoading(true);
+    // A cached board for this spot is shown while the fresh one loads.
+    const cached = usableNearbyBoard(readNearbyBoard(), { lat, lon });
+    if (cached) {
+      setStops(cached);
+      shownRef.current = true;
+    }
+    setLoading(!cached);
     setError(null);
     try {
       const r = await api.nearbyBoard(lat, lon, 1200, signal);
       setStops(r.stops);
+      shownRef.current = r.stops.length > 0;
+      saveNearbyBoard({ origin: { lat, lon }, stops: r.stops, savedAt: Date.now() });
       if (r.stops.length === 0) {
         try {
           const health = await api.health(signal);
@@ -51,7 +65,8 @@ export function useNearbyTab(center: LatLon, locating: boolean) {
         setOutOfCoverage(false);
       }
     } catch (e) {
-      if (!(e instanceof DOMException && e.name === 'AbortError')) {
+      // Keep a shown (cached) list rather than replacing it with an error.
+      if (!(e instanceof DOMException && e.name === 'AbortError') && !shownRef.current) {
         setError(friendlyError("Couldn't load nearby stops. Try again in a moment."));
       }
     } finally {

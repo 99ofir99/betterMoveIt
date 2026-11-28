@@ -10906,28 +10906,130 @@ button.home-card-dots__dot {
 .ride-stop-popup .maplibregl-popup-content {
   background: var(--surface-2, #1e232b);
   color: var(--text, #fff);
-  border-radius: 12px;
-  padding: 10px 12px;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
-  min-width: 150px;
-  max-width: 240px;
+  border-radius: 16px;
+  padding: 0;
+  overflow: hidden;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(255, 255, 255, 0.06);
+  min-width: 220px;
+  max-width: 280px;
   direction: var(--app-dir, ltr);
 }
 .ride-stop-popup .maplibregl-popup-tip { border-top-color: var(--surface-2, #1e232b); border-bottom-color: var(--surface-2, #1e232b); }
-.ride-stop-popup .maplibregl-popup-close-button { color: var(--text-faint, #8a93a1); font-size: 18px; padding: 0 6px; }
-.ride-stop-pop { display: flex; flex-direction: column; gap: 6px; text-align: start; }
-.ride-stop-pop__name { font-size: 14px; font-weight: 600; padding-inline-end: 14px; }
-.ride-stop-pop__line { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-faint, #8a93a1); }
-.ride-stop-pop__chip {
-  display: inline-block;
-  min-width: 22px;
-  padding: 1px 6px;
-  border-radius: 6px;
+
+/* Stop popup card (StopPopupCard.tsx) */
+.stop-pop { display: flex; flex-direction: column; text-align: start; }
+.stop-pop__head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 10px 10px 12px;
+  padding-inline: 12px 8px;
+}
+.stop-pop__icon {
+  flex-shrink: 0;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.9);
+  margin-top: 1px;
+}
+.stop-pop__title { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.stop-pop__name {
+  font-size: 15px;
   font-weight: 700;
+  line-height: 1.25;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.stop-pop__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
   font-size: 12px;
+  color: var(--text-faint, #9aa3b0);
+}
+.stop-pop__tag {
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-weight: 600;
+  font-size: 11px;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text, #fff);
+}
+.stop-pop__tag--board { background: rgba(4, 200, 118, 0.16); color: var(--acc-high, #04c876); }
+.stop-pop__tag--alight { background: rgba(229, 57, 53, 0.16); color: #ff6b66; }
+.stop-pop__close {
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-faint, #9aa3b0);
+  cursor: pointer;
+}
+.stop-pop__close:active { background: rgba(255, 255, 255, 0.16); }
+.stop-pop__body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+}
+.stop-pop__line { display: flex; align-items: center; gap: 8px; font-size: 13px; min-width: 0; }
+.stop-pop__chip {
+  flex-shrink: 0;
+  min-width: 26px;
+  padding: 2px 7px;
+  border-radius: 7px;
+  font-weight: 700;
+  font-size: 13px;
   text-align: center;
 }
-.ride-stop-pop__clock { font-size: 12px; color: var(--text-faint, #8a93a1); }
+.stop-pop__headsign {
+  color: var(--text, #fff);
+  opacity: 0.85;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.stop-pop__eta { display: flex; flex-direction: column; gap: 4px; }
+.stop-pop__eta-row { display: flex; align-items: center; gap: 10px; }
+.stop-pop__eta-row .arr-eta--pill { padding: 3px 10px; font-weight: 700; }
+.stop-pop__clock { font-size: 14px; font-weight: 600; color: var(--text-faint, #9aa3b0); font-variant-numeric: tabular-nums; }
+.stop-pop__note { display: flex; flex-wrap: wrap; gap: 4px 8px; font-size: 12px; color: var(--text-faint, #9aa3b0); }
+.stop-pop__note .arr-eta__caption { font-size: 12px; }
+.stop-pop__sub::before { content: '·'; margin-inline-end: 8px; }
+.stop-pop--passed .stop-pop__chip,
+.stop-pop--passed .stop-pop__icon { opacity: 0.55; }
+.stop-pop__open {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-height: 42px;
+  padding: 0 12px;
+  border: 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+  background: transparent;
+  color: var(--accent, #3d8bfd);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: start;
+  cursor: pointer;
+}
+.stop-pop__open:active { background: rgba(255, 255, 255, 0.05); }
 /* Empty results: Earlier / Later strip under the "No route found" card. */
 .results-empty__shift {
   margin: 12px 0 0;
@@ -10991,3 +11093,4 @@ button.home-card-dots__dot {
   cursor: pointer;
 }
 .ride-stop-popup { z-index: 6; }
+.lnd-stop__eta { font-size: 18px; font-weight: 800; letter-spacing: -0.02em; direction: ltr; }

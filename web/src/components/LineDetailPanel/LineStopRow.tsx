@@ -3,10 +3,10 @@
  * when focused.
  */
 
-import { departsTomorrow, formatClock12h } from '../../lib/format';
+import { LineStopEta } from './LineStopEta';
 import type { LineStopRowProps } from './types';
 import { t } from '../../lib/i18n';
-import { BusIcon, ClockIcon, TimetableIcon } from '../shared/icons';
+import { BusIcon, TimetableIcon } from '../shared/icons';
 
 export function LineStopRow({
   stop,
@@ -19,11 +19,9 @@ export function LineStopRow({
   index,
   onLiveLocation,
   onTimetable,
+  lineIndex,
+  direction,
 }: LineStopRowProps) {
-  const times = stop.next.slice(0, 3);
-  const primary = times[0];
-  const rest = times.slice(1);
-
   return (
     <li
       className={[
@@ -66,22 +64,7 @@ export function LineStopRow({
                   {isBoard ? <span className="lnd-stop__pill">{t("Starting here")}</span> : null}
                 </span>
               </span>
-              {primary && (
-                <span className="lnd-stop__clock">
-                  {/* Clock = timetable time (no live GPS for this departure). */}
-                  <span className="lnd-stop__clock-main">
-                    <ClockIcon size={15} className="lnd-stop__clock-icon" />
-                    {departsTomorrow(primary.minutes)
-                      ? t('Tomorrow {time}', { time: formatClock12h(primary.departure) })
-                      : formatClock12h(primary.departure)}
-                  </span>
-                  {rest.length > 0 && (
-                    <span className="lnd-stop__clock-more">
-                      {rest.map((n) => formatClock12h(n.departure)).join(', ')}
-                    </span>
-                  )}
-                </span>
-              )}
+              <LineStopEta stop={stop} lineIndex={lineIndex} direction={direction} />
             </span>
             {(onLiveLocation || onTimetable) && (
               <span className="lnd-stop__card-actions">

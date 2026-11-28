@@ -45,6 +45,7 @@ import { DraggableSheet } from "./components/sheet/DraggableSheet";
 import type { SheetSnap } from "./components/sheet/types";
 import { useFrequentDestination } from "./lib/useFrequentDestination";
 import { api } from "./lib/api";
+import { saveNearbyBoard } from "./lib/nearbyBoardCache";
 import {
   loadSettings,
   saveSettings,
@@ -999,6 +1000,7 @@ export default function App() {
 
   // Refresh map nearby markers when GPS moves meaningfully (~100m).
   const lastNearbyFetchRef = useRef<{ lat: number; lon: number } | null>(null);
+  const lastBoardPrefetchRef = useRef(0);
   useEffect(() => {
     const c = state.userLocation ?? state.center;
     const prev = lastNearbyFetchRef.current;
@@ -1009,6 +1011,22 @@ export default function App() {
     if (!moved) return;
     lastNearbyFetchRef.current = { lat: c.lat, lon: c.lon };
     void loadNearby(c);
+    // Warm the Stations board so opening that tab shows it at once. Not while
+    // riding (GPS moves every few seconds) and at most every 2 minutes.
+    const now = Date.now();
+    if (
+      state.userLocation &&
+      activeTab !== "nearby" &&
+      !tripLive &&
+      now - lastBoardPrefetchRef.current > 120_000
+    ) {
+      lastBoardPrefetchRef.current = now;
+      const at = { lat: c.lat, lon: c.lon };
+      api
+        .nearbyBoard(at.lat, at.lon, 1200)
+        .then((r) => saveNearbyBoard({ origin: at, stops: r.stops, savedAt: Date.now() }))
+        .catch(() => {});
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.userLocation?.lat, state.userLocation?.lon]);
 
