@@ -66,7 +66,6 @@ import {
 import { LiveToast } from "./components/live";
 import type { LiveToastState } from "./components/live/types";
 import { t, useLocale } from './lib/i18n';
-import { journeyNearbyStops } from './lib/journeyNearbyStops';
 
 /** A line opened from a stop: the direction leaving it, and the stop to focus. */
 type LineContext = { direction?: number; stop?: Stop | null };
@@ -248,8 +247,9 @@ export default function App() {
   const activeJourney: Journey | null =
     journeys[state.selectedJourney]?.journey ?? journeys[0]?.journey ?? null;
   const mapJourney = activeTab === "directions" ? activeJourney : null;
-  // On a route, drop the generic "stops around you" dots; keep the first line's stops.
-  const mapStops = useMemo(() => journeyNearbyStops(mapJourney, nearbyStops), [mapJourney, nearbyStops]);
+  // On a route the drawn line already shows where to board; generic "stops around you" dots only confuse.
+  const NO_STOPS = useMemo<Stop[]>(() => [], []);
+  const mapStops = mapJourney ? NO_STOPS : nearbyStops;
 
   // Live buses: favourites + trip lines + the line currently open on the map.
   const journeyLineKeys = useMemo(
@@ -1056,7 +1056,7 @@ export default function App() {
           fitToJourney={state.panel === "journeys" && activeTab === "directions" && !tripLive}
           fitKey={journeyFitKey}
           lineGeometry={lineGeometry}
-          ghostJourneyPolylines={tripLive ? [] : journeyGhostLines}
+          ghostJourneyPolylines={tripLive || showJourneyDetail ? [] : journeyGhostLines}
           ghostJourneyIndices={journeyGhostIndices}
           onGhostClick={tripLive ? undefined : focusJourneyFromMap}
           vehicles={vehicles}
