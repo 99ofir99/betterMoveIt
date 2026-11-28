@@ -4067,6 +4067,12 @@ select {
   transform: scale(0.97);
 }
 
+/* Map is centred on you (locate pressed / Stations opened) — Moovit's filled button. */
+.map-locate-fab--active {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
