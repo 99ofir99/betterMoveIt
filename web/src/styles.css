@@ -10985,3 +10985,4 @@ button.home-card-dots__dot {
   cursor: pointer;
 }
 .ride-stop-popup { z-index: 6; }
+.lnd-stop__eta { font-size: 18px; font-weight: 800; letter-spacing: -0.02em; direction: ltr; }
