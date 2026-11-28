@@ -1,6 +1,12 @@
 /** Hebrew UI strings, keyed by the English source text used in `t()`. */
 
 export const HE: Record<string, string> = {
+  'This bus already passed this stop': 'האוטובוס הזה כבר עבר בתחנה',
+  'next bus of this line': 'האוטובוס הבא של הקו',
+  'Loading arrival time…': 'טוען זמן הגעה…',
+  'Showing line {line}': 'מוצג קו {line}',
+  'Back to all lines': 'חזרה לכל הקווים',
+  'Couldn’t find this bus’s route': 'לא נמצא המסלול של האוטובוס הזה',
   'Passed at {time}': 'עבר ב-{time}',
   'Expected at {time}': 'צפוי ב-{time}',
   'Scheduled at {time}': 'לפי לוח הזמנים: {time}',

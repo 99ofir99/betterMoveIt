@@ -3,7 +3,7 @@
  *
  *   green  ((•  live GPS, accurate
  *   orange ((•  live GPS, fairly accurate
- *   red    ((•  live GPS, sparse signal (2–4 min old)
+ *   red    ((•  live GPS, sparse signal (no update for 4+ min)
  *   red    !    the bus may have left its route
  *   grey   🕒   no live signal — the time comes from the timetable
  *

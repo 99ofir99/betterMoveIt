@@ -319,6 +319,19 @@ export interface VehiclePosition {
   stopCode?: string;
 }
 
+/** GET /api/vehicles/route — the line pattern a live bus is driving. */
+export interface VehicleRouteResponse {
+  lineId: string;
+  line: RouteInfo;
+  headsign: string;
+  direction: number;
+  stops: Array<Stop & { passed: boolean }>;
+  /** Shape already driven, [lat, lon][] (ends at the bus). */
+  traveled: [number, number][];
+  /** Shape still ahead, [lat, lon][] (starts at the bus). */
+  ahead: [number, number][];
+}
+
 export interface SavedTrip {
   id: string;
   name: string;

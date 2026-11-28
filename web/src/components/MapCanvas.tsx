@@ -8,7 +8,7 @@ import { createPortal } from 'react-dom';
 import maplibregl, { type LngLatBoundsLike } from 'maplibre-gl';
 import { ensureRtlTextPlugin } from '../lib/rtlTextPlugin';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import type { Journey, LatLon, Stop, VehiclePosition } from '../types';
+import type { Journey, LatLon, Stop, VehiclePosition, VehicleRouteResponse } from '../types';
 import { routeColor } from '../lib/format';
 import { journeyEndpoints } from '../lib/journeyMap';
 import {
@@ -22,6 +22,7 @@ import { LiveVehicleLayer, pickSpotlight } from './map/liveVehicleLayer';
 import { t } from '../lib/i18n';
 import { rideStops, type RideStop } from '../lib/stopArrivalEta';
 import { RideStopPopup } from './map/RideStopPopup';
+import { VehicleStopPopup } from './map/VehicleStopPopup';
 
 interface MapCanvasProps {
   center: LatLon;
@@ -86,7 +87,13 @@ interface MapCanvasProps {
    * the bus is expected there. On in route detail and during a trip.
    */
   showRideStops?: boolean;
+  /** Tap on a live bus marker. */
+  onVehicleClick?: (v: VehiclePosition) => void;
+  /** A tapped bus's whole route: driven part grey, the rest coloured, stops tappable. */
+  vehicleRoute?: { data: VehicleRouteResponse; vehicleId: string } | null;
 }
+
+const VROUTE_STOPS_ID = 'vroute-stops';
 
 const RIDE_STOPS_ID = 'journey-ride-stops';
 
@@ -224,7 +231,11 @@ export function MapCanvas({
   liveFocusLoading = false,
   onLiveFocusDone,
   showRideStops = false,
+  onVehicleClick,
+  vehicleRoute = null,
 }: MapCanvasProps) {
+  const onVehicleClickRef = useRef(onVehicleClick);
+  onVehicleClickRef.current = onVehicleClick;
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const markersRef = useRef<maplibregl.Marker[]>([]);
@@ -247,6 +258,9 @@ export function MapCanvas({
   /** Tapped ride stop dot (leg index in journey.legs + stop index in rideStops). */
   const [pickedStop, setPickedStop] = useState<{ leg: number; stop: number } | null>(null);
   const pickStopRef = useRef(setPickedStop);
+  /** Tapped stop on a live bus's route (index into vehicleRoute.data.stops). */
+  const [pickedVStop, setPickedVStop] = useState<number | null>(null);
+  const pickVStopRef = useRef(setPickedVStop);
   /** Increments on basemap style reload so journey/ghost layers are redrawn. */
   const [styleEpoch, setStyleEpoch] = useState(0);
 
@@ -322,15 +336,22 @@ export function MapCanvas({
     });
     map.on('click', (e) => {
       // A tap on a ride stop dot opens its arrival popup.
+      const box: [maplibregl.PointLike, maplibregl.PointLike] = [
+        [e.point.x - 10, e.point.y - 10],
+        [e.point.x + 10, e.point.y + 10],
+      ];
       if (map.getLayer(RIDE_STOPS_ID)) {
-        const box: [maplibregl.PointLike, maplibregl.PointLike] = [
-          [e.point.x - 10, e.point.y - 10],
-          [e.point.x + 10, e.point.y + 10],
-        ];
         const hit = map.queryRenderedFeatures(box, { layers: [RIDE_STOPS_ID] })[0];
         if (hit) {
           const p = hit.properties as { leg: number; stop: number };
           pickStopRef.current({ leg: Number(p.leg), stop: Number(p.stop) });
+          return;
+        }
+      }
+      if (map.getLayer(VROUTE_STOPS_ID)) {
+        const hit = map.queryRenderedFeatures(box, { layers: [VROUTE_STOPS_ID] })[0];
+        if (hit) {
+          pickVStopRef.current(Number((hit.properties as { i: number }).i));
           return;
         }
       }
@@ -503,7 +524,10 @@ export function MapCanvas({
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
-    if (!vehicleLayerRef.current) vehicleLayerRef.current = new LiveVehicleLayer(map);
+    if (!vehicleLayerRef.current) {
+      vehicleLayerRef.current = new LiveVehicleLayer(map);
+      vehicleLayerRef.current.onSelect = (v) => onVehicleClickRef.current?.(v);
+    }
     // Caller (App) already filters to the tracked lines; keep a safety cap.
     vehicleLayerRef.current.update(vehicles.slice(0, 100));
   }, [vehicles]);
@@ -1083,17 +1107,124 @@ export function MapCanvas({
     else map.once('idle', draw);
   }, [stopsByLeg, journey, activeLegIndex, styleEpoch, fitKey]);
 
+  // A tapped live bus's route: grey where it has been, coloured ahead, stop dots.
+  const vrouteKey = vehicleRoute ? `${vehicleRoute.vehicleId}|${vehicleRoute.data.lineId}` : '';
+  useEffect(() => setPickedVStop(null), [vrouteKey]);
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    const ids = ['vroute-traveled', 'vroute-ahead', VROUTE_STOPS_ID];
+    const draw = () => {
+      for (const id of ['vroute-ahead-glow', ...ids]) {
+        if (map.getLayer(id)) map.removeLayer(id);
+      }
+      for (const id of ids) if (map.getSource(id)) map.removeSource(id);
+      if (!vehicleRoute) return;
+      const { data } = vehicleRoute;
+      const toLngLat = (c: [number, number][]) => c.map(([lat, lon]) => [lon, lat] as [number, number]);
+      const color = routeColor(data.line.color, data.line.typeName);
+      if (data.traveled.length >= 2) {
+        map.addSource('vroute-traveled', { type: 'geojson', data: lineFc(toLngLat(data.traveled)) });
+        map.addLayer({
+          id: 'vroute-traveled',
+          type: 'line',
+          source: 'vroute-traveled',
+          layout: { 'line-cap': 'round', 'line-join': 'round' },
+          paint: { 'line-color': '#8a93a1', 'line-width': 5, 'line-opacity': 0.75 },
+        });
+      }
+      if (data.ahead.length >= 2) {
+        map.addSource('vroute-ahead', { type: 'geojson', data: lineFc(toLngLat(data.ahead)) });
+        upsertGlowLineLayer(map, 'vroute-ahead', 'vroute-ahead', color, 6, 1);
+      }
+      map.addSource(VROUTE_STOPS_ID, {
+        type: 'geojson',
+        data: {
+          type: 'FeatureCollection',
+          features: data.stops.map((s, i) => ({
+            type: 'Feature' as const,
+            properties: { i, passed: s.passed ? 1 : 0 },
+            geometry: { type: 'Point' as const, coordinates: [s.lon, s.lat] },
+          })),
+        },
+      });
+      map.addLayer({
+        id: VROUTE_STOPS_ID,
+        type: 'circle',
+        source: VROUTE_STOPS_ID,
+        paint: {
+          'circle-radius': ['interpolate', ['linear'], ['zoom'], 11, 2, 15, 4.5, 18, 6],
+          'circle-color': '#0c0e12',
+          'circle-stroke-color': ['case', ['==', ['get', 'passed'], 1], '#8a93a1', color],
+          'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 11, 1.2, 15, 2.2],
+        },
+      });
+    };
+    if (map.isStyleLoaded()) draw();
+    else map.once('idle', draw);
+  }, [vehicleRoute, styleEpoch]);
+
+  // Frame the whole route once when a bus is picked (not on every refresh).
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !vehicleRoute) return;
+    const pts = [...vehicleRoute.data.traveled, ...vehicleRoute.data.ahead];
+    if (pts.length < 2) return;
+    let minLon = Infinity, minLat = Infinity, maxLon = -Infinity, maxLat = -Infinity;
+    for (const [lat, lon] of pts) {
+      minLon = Math.min(minLon, lon);
+      maxLon = Math.max(maxLon, lon);
+      minLat = Math.min(minLat, lat);
+      maxLat = Math.max(maxLat, lat);
+    }
+    // Wait for the sheet to settle lower so the padding measures the real map band.
+    const id = window.setTimeout(() => {
+      const pad = getOverlayCameraPadding(map.getContainer());
+      map.fitBounds(
+        [[minLon, minLat], [maxLon, maxLat]],
+        {
+          padding: {
+            // Room for the "Showing line" card at the top.
+            top: Math.max(pad.top, 130),
+            bottom: Math.max(pad.bottom, 120) + 8,
+            left: Math.max(pad.left, 36),
+            right: Math.max(pad.right, 36),
+          },
+          maxZoom: 15,
+          duration: 700,
+        },
+      );
+    }, 380);
+    return () => window.clearTimeout(id);
+  }, [vrouteKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Bring a tapped stop into the clear part of the map so its popup isn't under the card.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !pickedV) return;
+    const [ox, oy] = visibleTargetOffset(map.getContainer());
+    map.easeTo({
+      center: [pickedV.lon, pickedV.lat],
+      // A bit below the band's middle: the popup opens above the stop.
+      offset: [ox, oy + 70],
+      duration: 400,
+    });
+  }, [pickedVStop]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // Popup for the tapped stop; its body is React (portal) so it polls live ETAs.
   const popupRef = useRef<maplibregl.Popup | null>(null);
   const [popupEl, setPopupEl] = useState<HTMLDivElement | null>(null);
   const picked = pickedStop ? stopsByLeg.get(pickedStop.leg)?.[pickedStop.stop] ?? null : null;
   const pickedLeg = pickedStop ? journey?.legs[pickedStop.leg] : undefined;
+  const pickedV = pickedVStop != null ? vehicleRoute?.data.stops[pickedVStop] ?? null : null;
+  const popupAt = picked ?? pickedV;
+  const popupKey = popupAt ? `${popupAt.lat},${popupAt.lon}` : '';
   useEffect(() => {
     const map = mapRef.current;
     popupRef.current?.remove();
     popupRef.current = null;
     setPopupEl(null);
-    if (!map || !picked) return;
+    if (!map || !popupAt) return;
     const el = document.createElement('div');
     const popup = new maplibregl.Popup({
       className: 'ride-stop-popup',
@@ -1102,11 +1233,13 @@ export function MapCanvas({
       offset: 12,
       maxWidth: '260px',
     })
-      .setLngLat([picked.lon, picked.lat])
+      .setLngLat([popupAt.lon, popupAt.lat])
       .setDOMContent(el)
       .addTo(map);
     popup.on('close', () => {
-      if (popupRef.current === popup) setPickedStop(null);
+      if (popupRef.current !== popup) return;
+      setPickedStop(null);
+      setPickedVStop(null);
     });
     popupRef.current = popup;
     setPopupEl(el);
@@ -1114,13 +1247,19 @@ export function MapCanvas({
       if (popupRef.current === popup) popupRef.current = null;
       popup.remove();
     };
-  }, [picked]);
+  }, [popupKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <>
       <div ref={containerRef} className="map-canvas" />
       {popupEl && picked && pickedLeg?.mode === 'transit'
         ? createPortal(<RideStopPopup leg={pickedLeg} stop={picked} />, popupEl)
+        : null}
+      {popupEl && !picked && pickedV && vehicleRoute
+        ? createPortal(
+            <VehicleStopPopup route={vehicleRoute.data} stop={pickedV} vehicleId={vehicleRoute.vehicleId} />,
+            popupEl,
+          )
         : null}
     </>
   );

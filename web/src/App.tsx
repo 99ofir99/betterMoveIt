@@ -60,7 +60,8 @@ import { useVehicles } from "./lib/useVehicles";
 import { useLegShapes } from "./lib/useLegShapes";
 import { snapVehiclesToTracks, type VehicleTrack } from "./lib/snapVehicles";
 import { useActiveTrip } from "./lib/useActiveTrip";
-import type { Journey, LatLon, Line, Place, Stop, TabName } from "./types";
+import type { Journey, LatLon, Line, Place, Stop, TabName, VehiclePosition, VehicleRouteResponse } from "./types";
+import { VehicleFocusBar } from "./components/live/VehicleFocusBar";
 import { rankJourneys, type SortMode } from "./lib/sort";
 import { clampJourneys } from "./lib/clampJourneys";
 import { requestCompassPermission, useCompassHeading } from "./lib/useCompassHeading";
@@ -267,7 +268,10 @@ export default function App() {
   const mapJourney = activeTab === "directions" ? activeJourney : null;
   // On a route the drawn line already shows where to board; generic "stops around you" dots only confuse.
   const NO_STOPS = useMemo<Stop[]>(() => [], []);
-  const mapStops = mapJourney ? NO_STOPS : nearbyStops;
+  /** A live bus the user tapped: its whole route is drawn until dismissed. */
+  const [vehicleFocus, setVehicleFocus] = useState<{ data: VehicleRouteResponse; vehicleId: string } | null>(null);
+  const [vehicleFocusError, setVehicleFocusError] = useState(false);
+  const mapStops = mapJourney || vehicleFocus ? NO_STOPS : nearbyStops;
 
   // Live buses: favourites + trip lines + the line currently open on the map.
   const journeyLineKeys = useMemo(
@@ -332,6 +336,49 @@ export default function App() {
   }, [shownVehicles, legShapes, lineGeometry, focusedLineKeys, favoriteLineKeys]);
   const vehiclesCountRef = useRef(0);
   vehiclesCountRef.current = vehicles.length;
+  const vehiclesRef = useRef(vehicles);
+  vehiclesRef.current = vehicles;
+  // A planned route / live trip already shows its own line; the bus tap is for the free map.
+  const vehicleTapEnabled = !mapJourney && !tripLive;
+  const focusVehicle = useCallback((v: VehiclePosition) => {
+    api
+      .vehicleRoute(v)
+      .then((data) => {
+        setVehicleFocusError(false);
+        setVehicleFocus({ data, vehicleId: v.vehicleId });
+        // Lower the Stations sheet so the whole route has room on the map.
+        setNearbySnap((cur) => (cur === "peek" ? cur : "peek"));
+      })
+      .catch(() => {
+        setVehicleFocus(null);
+        setVehicleFocusError(true);
+      });
+  }, []);
+  useEffect(() => {
+    if (!vehicleFocusError) return;
+    const id = window.setTimeout(() => setVehicleFocusError(false), 3500);
+    return () => window.clearTimeout(id);
+  }, [vehicleFocusError]);
+  // Leaving the free map (route, trip, another tab) drops the focused bus.
+  useEffect(() => {
+    if (!vehicleTapEnabled) setVehicleFocus(null);
+  }, [vehicleTapEnabled, activeTab]);
+  // Keep the grey "already driven" part moving with the bus.
+  const focusedVehicleId = vehicleFocus?.vehicleId ?? null;
+  useEffect(() => {
+    if (!focusedVehicleId) return;
+    const id = window.setInterval(() => {
+      const v = vehiclesRef.current.find((x) => x.vehicleId === focusedVehicleId);
+      if (!v) return;
+      api
+        .vehicleRoute(v)
+        .then((data) =>
+          setVehicleFocus((cur) => (cur?.vehicleId === focusedVehicleId ? { data, vehicleId: focusedVehicleId } : cur)),
+        )
+        .catch(() => {});
+    }, 30_000);
+    return () => window.clearInterval(id);
+  }, [focusedVehicleId]);
   /** Buses shown on the Live location button (only when tracking is on). */
   const liveBusCount = liveBuses ? vehicles.length : 0;
 
@@ -1153,12 +1200,25 @@ export default function App() {
           }
           onUserPan={tripLive ? () => setMapUserPanned(true) : undefined}
           showRideStops={showJourneyDetail || tripLive}
+          onVehicleClick={vehicleTapEnabled ? focusVehicle : undefined}
+          vehicleRoute={vehicleFocus}
           liveFocus={liveFocus}
           liveFocusLoading={vehiclesLoading}
           onLiveFocusDone={(n) => {
             // Live focus moved the camera — stop auto-follow so it stays on the buses.
             if (n > 0 && tripLive) setMapUserPanned(true);
             setLiveToast((cur) => (cur ? { ...cur, count: n > 0 ? vehiclesCountRef.current : 0 } : cur));
+          }}
+        />
+      )}
+
+      {showMap && !showFullScreenTab && (vehicleFocus || vehicleFocusError) && (
+        <VehicleFocusBar
+          route={vehicleFocus?.data ?? null}
+          error={vehicleFocusError}
+          onDismiss={() => {
+            setVehicleFocus(null);
+            setVehicleFocusError(false);
           }}
         />
       )}

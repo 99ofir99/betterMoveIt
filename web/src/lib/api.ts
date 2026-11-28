@@ -18,6 +18,8 @@ import type {
   StopDetailResponse,
   Stop,
   VehiclesResponse,
+  VehiclePosition,
+  VehicleRouteResponse,
 } from '../types';
 
 import {
@@ -316,6 +318,17 @@ export const api = {
       `/api/lines/${encodeURIComponent(lineId)}/timetable?${params}`,
       signal
     );
+  },
+
+  vehicleRoute: (v: VehiclePosition, signal?: AbortSignal) => {
+    const params = new URLSearchParams({
+      line: v.lineName ?? '',
+      lat: String(v.lat),
+      lon: String(v.lon),
+    });
+    if (v.operatorRef) params.set('agency', v.operatorRef);
+    if (v.bearing != null && Number.isFinite(v.bearing)) params.set('bearing', String(v.bearing));
+    return getJson<VehicleRouteResponse>(`/api/vehicles/route?${params}`, signal);
   },
 
   vehicles: (opts?: { bbox?: number[]; routeId?: string }, signal?: AbortSignal) => {

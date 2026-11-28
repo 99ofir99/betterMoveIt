@@ -41,6 +41,8 @@ export class LiveVehicleLayer {
   private raf = 0;
   private spotlightTimer = 0;
   private spotlightIds = new Set<string>();
+  /** Tap on a bus (also toggles its "updated Xs ago" caption). */
+  onSelect: ((v: VehiclePosition) => void) | null = null;
   private ageTimer = 0;
 
   constructor(private readonly map: maplibregl.Map) {
@@ -148,6 +150,8 @@ export class LiveVehicleLayer {
     el.addEventListener('click', (ev) => {
       ev.stopPropagation();
       el.classList.toggle('is-expanded');
+      const cur = this.entries.get(v.vehicleId)?.vehicle ?? v;
+      this.onSelect?.(cur);
     });
 
     const marker = new maplibregl.Marker({ element: el, anchor: 'center' })

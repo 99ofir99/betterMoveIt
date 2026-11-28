@@ -10931,3 +10931,57 @@ button.home-card-dots__dot {
   border-radius: 12px;
   border: 1px solid var(--line);
 }
+
+/* ── Tapped live bus: "Showing line X" floating card ───────────────────── */
+.vfocus-bar {
+  position: fixed;
+  z-index: 31;
+  top: calc(env(safe-area-inset-top, 0px) + 64px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100% - 110px);
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 8px 8px 12px;
+  padding-inline: 12px 8px;
+  border-radius: 16px;
+  background: rgba(18, 22, 30, 0.94);
+  color: #f2f4f8;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+  animation: live-toast-in 0.22s ease-out;
+}
+.vfocus-bar--error { padding-inline: 14px; }
+.vfocus-bar__chip {
+  min-width: 26px;
+  padding: 2px 7px;
+  border-radius: 7px;
+  font-weight: 700;
+  font-size: 14px;
+  text-align: center;
+  flex-shrink: 0;
+}
+.vfocus-bar__text { display: flex; flex-direction: column; min-width: 0; }
+.vfocus-bar__title { font-size: 13px; font-weight: 600; }
+.vfocus-bar__detail {
+  font-size: 12px;
+  color: #aab3c0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.vfocus-bar__close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: 0;
+  background: rgba(255, 255, 255, 0.1);
+  color: #f2f4f8;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+.ride-stop-popup { z-index: 6; }

@@ -13,9 +13,9 @@
 import { haversine } from './store.js';
 
 /** GPS age thresholds (seconds) — frequent / less frequent / sparse. */
-export const GPS_HIGH_SEC = 45;
-export const GPS_MEDIUM_SEC = 120;
-export const GPS_LOW_SEC = 240;
+export const GPS_HIGH_SEC = 120;
+export const GPS_MEDIUM_SEC = 240;
+export const GPS_LOW_SEC = 420;
 
 /** Metres from GTFS shape before we treat the vehicle as off-route. */
 export const OFF_ROUTE_M = 350;

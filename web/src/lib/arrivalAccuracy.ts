@@ -21,9 +21,9 @@ export type { ArrivalConfidence, ArrivalSource };
 export const RELATIVE_ETA_MAX_MIN = 60;
 
 /** GPS age tiers — keep in sync with server/src/arrivalAccuracy.js */
-export const GPS_HIGH_SEC = 45;
-export const GPS_MEDIUM_SEC = 120;
-export const GPS_LOW_SEC = 240;
+export const GPS_HIGH_SEC = 120;
+export const GPS_MEDIUM_SEC = 240;
+export const GPS_LOW_SEC = 420;
 
 export function resolveConfidence(next?: DepartureNext | null): ArrivalConfidence {
   if (!next) return 'none';

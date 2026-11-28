@@ -4,9 +4,9 @@ import type { ArrivalConfidence } from '../types';
 import { t } from './i18n';
 
 /** Keep in sync with arrivalAccuracy.ts / server arrivalAccuracy.js */
-const GPS_HIGH_SEC = 45;
-const GPS_MEDIUM_SEC = 120;
-const GPS_LOW_SEC = 240;
+const GPS_HIGH_SEC = 120;
+const GPS_MEDIUM_SEC = 240;
+const GPS_LOW_SEC = 420;
 
 export function formatVehicleAge(timestampMs: number, nowMs = Date.now()): string {
   if (!Number.isFinite(timestampMs) || timestampMs <= 0) return t('no signal');

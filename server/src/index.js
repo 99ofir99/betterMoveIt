@@ -9,6 +9,7 @@ import { JourneyPlanner } from './raptor.js';
 import { departuresAtStop, nextDepartureAtStop, nextForRouteAtStop, routeTimetableAtStop } from './departures.js';
 import { fetchActiveVehicles, fetchStopMonitoring, siriConfigured } from './siri.js';
 import { applyVehicleEtas } from './vehicleEta.js';
+import { vehicleRoute } from './vehicleRoute.js';
 import { isLightRailOperator } from './lightRailBrand.js';
 import {
   buildAccuracyFields,
@@ -398,6 +399,23 @@ app.get('/api/vehicles', async (req, res) => {
     ...result,
     vehicles: (result.vehicles ?? []).filter((v) => !isLightRailOperator(v.operatorRef)),
   });
+});
+
+/** The line pattern a live bus is driving: shape split at the bus + stops (passed or ahead). */
+app.get('/api/vehicles/route', (req, res) => {
+  const q = {
+    line: String(req.query.line ?? ''),
+    agency: req.query.agency ? String(req.query.agency) : undefined,
+    lat: Number(req.query.lat),
+    lon: Number(req.query.lon),
+    bearing: req.query.bearing !== undefined && req.query.bearing !== '' ? Number(req.query.bearing) : undefined,
+  };
+  if (!q.line || !Number.isFinite(q.lat) || !Number.isFinite(q.lon)) {
+    return res.status(400).json({ error: 'line, lat and lon are required' });
+  }
+  const route = vehicleRoute(store, q);
+  if (!route) return res.status(404).json({ error: 'no matching line near this bus' });
+  res.json(route);
 });
 
 /** Lightweight service-status banner (SIRI configured / feed age). */
