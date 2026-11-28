@@ -125,6 +125,12 @@ export async function ensureFavoriteLineGtfsIds(
     try {
       const line = await fetchLine(fav.line.index);
       if (!line?.gtfsId) continue;
+      // Route index drifts across GTFS rebuilds — refuse a mismatched corridor
+      // so Live location does not track a random bus (e.g. 82) under an old favourite.
+      const wantName = (fav.line.shortName || '').trim();
+      const gotName = (line.shortName || '').trim();
+      if (wantName && gotName && wantName !== gotName) continue;
+      if (fav.line.agencyId && line.agencyId && fav.line.agencyId !== line.agencyId) continue;
       fav.line = {
         ...fav.line,
         gtfsId: line.gtfsId,

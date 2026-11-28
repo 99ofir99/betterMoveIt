@@ -264,6 +264,16 @@ export function useSheetDrag(options: UseSheetDragOptions = {}): {
 
   const canDrag = enabled;
 
+  // Freeze height while an overlay steals focus — clearing style used to let
+  // content max-height expand the card and "push" it up under the new sheet.
+  useEffect(() => {
+    if (canDrag) return;
+    const session = dragRef.current;
+    dragRef.current = null;
+    lockInnerScroll(nodeRef.current, false);
+    if (session?.active) setDragging(false);
+  }, [canDrag]);
+
   const endDrag = useCallback(
     (clientY: number) => {
       const session = dragRef.current;
@@ -484,14 +494,13 @@ export function useSheetDrag(options: UseSheetDragOptions = {}): {
     [publishHeight, withNav]
   );
 
-  const style: CSSProperties = canDrag
-    ? {
-        height: heightPx,
-        maxHeight: heights.full,
-        transition: dragging ? 'none' : 'height 0.28s cubic-bezier(0.22, 1, 0.36, 1)',
-        touchAction: 'pan-y',
-      }
-    : {};
+  const style: CSSProperties = {
+    height: heightPx,
+    maxHeight: heights.full,
+    transition:
+      !canDrag || dragging ? 'none' : 'height 0.28s cubic-bezier(0.22, 1, 0.36, 1)',
+    touchAction: canDrag ? 'pan-y' : 'none',
+  };
 
   const bind: SheetDragBind = {
     ref: setNode,

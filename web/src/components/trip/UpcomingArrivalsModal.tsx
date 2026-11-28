@@ -4,7 +4,8 @@
  * steals focus from Live Directions (drag / dismiss stay on this sheet).
  */
 
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
+import { useAnimatedClose } from '../../lib/useAnimatedClose';
 import { useDragToDismiss } from '../../lib/useDragToDismiss';
 import { sameCorridorRoute } from '../../lib/corridorLine';
 import { Icon } from '../icons/Icon';
@@ -12,6 +13,7 @@ import { DepartureOptionRow } from './DepartureOptionRow';
 import { LegEndpoints } from './LegEndpoints';
 import type { UpcomingArrivalsModalProps } from './types';
 import { t } from '../../lib/i18n';
+import type { RouteInfo } from '../../types';
 
 export function UpcomingArrivalsModal({
   open,
@@ -24,26 +26,49 @@ export function UpcomingArrivalsModal({
   selectedRoute,
   onSelectRoute,
 }: UpcomingArrivalsModalProps) {
+  // After the exit animation, run either a route pick or a plain close.
+  const afterCloseRef = useRef<() => void>(() => onClose());
+  const { closing, requestClose, closeClassName } = useAnimatedClose(() => {
+    afterCloseRef.current();
+  });
   const drag = useDragToDismiss(onClose);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || closing || drag.dismissing) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') {
+        afterCloseRef.current = () => onClose();
+        requestClose();
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
+  }, [open, onClose, closing, drag.dismissing, requestClose]);
 
   if (!open) return null;
 
   const subtitle = stopName || fromName;
+  const busy = closing || drag.dismissing;
+
+  const beginClose = () => {
+    if (busy) return;
+    afterCloseRef.current = () => onClose();
+    requestClose();
+  };
+
+  const beginSelect = (route: RouteInfo) => {
+    if (busy || !onSelectRoute) return;
+    afterCloseRef.current = () => onSelectRoute(route);
+    requestClose();
+  };
 
   return (
     <div
-      className="ld-arrivals-backdrop"
+      className={`ld-arrivals-backdrop ${closeClassName}${
+        drag.dismissing ? ' is-closing is-drag-dismiss' : ''
+      }`.trim()}
       role="presentation"
-      onClick={onClose}
+      onClick={beginClose}
       onPointerDown={(e) => e.stopPropagation()}
     >
       <div
@@ -70,7 +95,7 @@ export function UpcomingArrivalsModal({
               type="button"
               className="ld-arrivals__close"
               aria-label={t('Close')}
-              onClick={onClose}
+              onClick={beginClose}
               onPointerDown={(e) => e.stopPropagation()}
             >
               <Icon name="close" size={18} />
@@ -98,7 +123,7 @@ export function UpcomingArrivalsModal({
                   key={`${g.route.index}-${g.headsign}-${g.next[0]?.tripId ?? i}`}
                   group={g}
                   highlighted={highlighted}
-                  onSelect={onSelectRoute}
+                  onSelect={onSelectRoute ? beginSelect : undefined}
                 />
               );
             })

@@ -26,21 +26,38 @@ export function useCompactOnScroll(
       setCompact(false);
       return;
     }
-    const el = ref.current?.closest<HTMLElement>(scroller);
-    if (!el) return;
+
+    let el: HTMLElement | null = null;
+    let raf = 0;
+    let ro: ResizeObserver | null = null;
+
     const onScroll = () => {
+      if (!el) return;
       const at = threshold?.();
-      setCompact((c) => (at != null ? el.scrollTop > at : nextCompact(c, el.scrollTop)));
+      setCompact((c) => (at != null ? el!.scrollTop > at : nextCompact(c, el!.scrollTop)));
     };
-    el.addEventListener('scroll', onScroll, { passive: true });
-    onScroll();
-    // The browser can move scrollTop without a scroll event (content shrinks while
-    // new results load and the old offset is clamped), leaving the header stuck in
-    // its compact state at the top. Re-check whenever the content changes size.
-    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(onScroll) : null;
-    if (ro && ref.current) ro.observe(ref.current);
+
+    const attach = () => {
+      el = ref.current?.closest<HTMLElement>(scroller) ?? null;
+      if (!el) {
+        // Ref not committed yet (first paint / remount) — try again next frame.
+        raf = requestAnimationFrame(attach);
+        return;
+      }
+      el.addEventListener('scroll', onScroll, { passive: true });
+      onScroll();
+      // The browser can move scrollTop without a scroll event (content shrinks while
+      // new results load and the old offset is clamped), leaving the header stuck in
+      // its compact state at the top. Re-check whenever the content changes size.
+      ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(onScroll) : null;
+      if (ro && ref.current) ro.observe(ref.current);
+    };
+
+    attach();
+
     return () => {
-      el.removeEventListener('scroll', onScroll);
+      cancelAnimationFrame(raf);
+      el?.removeEventListener('scroll', onScroll);
       ro?.disconnect();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- threshold reads refs

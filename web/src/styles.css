@@ -297,9 +297,12 @@ select {
 .sheet {
   position: absolute;
   z-index: 15;
-  left: 50%;
+  /* Margin-center — never translateX(-50%). Height drag + transform left a
+     ghost bar on the map that slid opposite the sheet. */
+  left: 0;
+  right: 0;
   bottom: 0;
-  transform: translateX(-50%);
+  margin-inline: auto;
   width: min(100%, var(--sheet-max));
   max-height: var(--sheet-full);
   overflow-y: auto;
@@ -313,7 +316,8 @@ select {
   -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
   touch-action: pan-y;
-  will-change: height;
+  /* No will-change:height — it left a compositor ghost bar on the map that
+     slid opposite the sheet while dragging. */
   scrollbar-width: none;
 }
 
@@ -362,6 +366,16 @@ select {
   user-select: none;
 }
 
+/* Parked under journey detail — stay in the DOM (keeps scrollTop + sticky
+   compact state) but invisible and non-interactive. Avoid display:none so
+   browsers preserve scroll position. */
+.sheet.sheet--parked {
+  visibility: hidden;
+  pointer-events: none;
+  /* Keep below the directions sheet / topbar while parked. */
+  z-index: 10;
+}
+
 .sheet--peek,
 .sheet--snap-peek {
   max-height: var(--sheet-peek);
@@ -388,19 +402,21 @@ select {
 
 @keyframes sheet-in {
   from {
-    transform: translate(-50%, 14px);
+    transform: translateY(14px);
     opacity: 0;
   }
   to {
-    transform: translate(-50%, 0);
+    transform: translateY(0);
     opacity: 1;
   }
 }
 
 /* Map overlay sheets stay bottom-docked + draggable on every viewport. */
 .sheet--overlay {
-  left: 50%;
-  transform: translateX(-50%);
+  left: 0;
+  right: 0;
+  margin-inline: auto;
+  transform: none;
   bottom: 0;
   top: auto;
   width: min(100%, var(--sheet-max));
@@ -5539,15 +5555,18 @@ select {
 }
 
 .trip-progress {
-  /* Moovit floating card â€” inset from edges, above the action pills row */
+  /* Moovit floating card — inset from edges, above the action pills row.
+     Margin-center (no translateX) so height drag doesn't leave a ghost bar. */
   position: absolute;
   z-index: 25;
-  left: 50%;
+  left: 0;
+  right: 0;
   bottom: calc(64px + env(safe-area-inset-bottom));
-  transform: translateX(-50%);
+  margin-inline: auto;
   width: min(calc(100% - 20px), var(--sheet-max));
   max-height: min(88vh, calc(100% - 120px));
-  overflow: hidden;
+  /* clip — not just hidden — so transformed pager pages can't paint outside. */
+  overflow: clip;
   display: flex;
   flex-direction: column;
   gap: 0;
@@ -5563,21 +5582,18 @@ select {
     0 8px 28px rgba(0, 0, 0, 0.55),
     0 2px 8px rgba(0, 0, 0, 0.35),
     0 1px 0 rgba(255, 255, 255, 0.06) inset;
-  /* Slide up from the bottom (Moovit) â€” not a top-drop. */
+  /* Opacity-only enter: transform + height drag painted a ghost on the map. */
   animation: ld-sheet-up 0.34s cubic-bezier(0.22, 1, 0.36, 1);
   touch-action: pan-y;
   overscroll-behavior: contain;
-  will-change: height, transform;
   scrollbar-width: none;
 }
 
 @keyframes ld-sheet-up {
   from {
-    transform: translate(-50%, 28%);
     opacity: 0.55;
   }
   to {
-    transform: translate(-50%, 0);
     opacity: 1;
   }
 }
@@ -5941,8 +5957,7 @@ details[open] .trip-progress__itinerary-toggle::before {
   flex: 1 1 auto;
   min-height: 140px;
   position: relative;
-  overflow: hidden;
-  overflow-x: clip;
+  overflow: clip;
   /* Default: vertical scroll of stop lists. .is-paging locks both axes. */
   touch-action: pan-y;
   user-select: none;
@@ -5968,10 +5983,15 @@ details[open] .trip-progress__itinerary-toggle::before {
   flex-wrap: nowrap;
   width: 100%;
   height: 100%;
-  will-change: transform;
+  /* No permanent will-change — it kept a compositor layer of the tall ride
+     stop-list that painted a black ghost on the map opposite the sheet. */
   backface-visibility: hidden;
   /* Keep track box = viewport; pages overflow via transform, not scroll. */
   min-width: 0;
+}
+
+.ld-stage.is-sliding .ld-stage__track {
+  will-change: transform;
 }
 
 .ld-stage__page {
@@ -5980,22 +6000,58 @@ details[open] .trip-progress__itinerary-toggle::before {
   min-width: 100%;
   max-width: 100%;
   height: 100%;
-  overflow-y: auto;
-  overflow-x: hidden;
+  /* Scroll lives in .ld-ride__body — not here. Sticky strips inside a
+     transform track were escaping onto the map and eating map drags. */
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   overscroll-behavior: contain;
-  scrollbar-width: none;
   touch-action: pan-y;
-  -webkit-overflow-scrolling: touch;
   box-sizing: border-box;
+  contain: paint;
 }
 
-.ld-stage__page::-webkit-scrollbar {
+/*
+ * Off-screen pager pages stay in the flex track (translated sideways).
+ * Settled: display:none so they leave no compositor layer on the map.
+ * Sliding (.is-sliding / .is-paging): keep neighbors mounted for the swipe.
+ */
+.ld-stage__page[aria-hidden='true'] {
+  visibility: hidden;
+  pointer-events: none;
+}
+.ld-stage:not(.is-sliding) .ld-stage__page[aria-hidden='true'] {
   display: none;
+}
+.ld-stage__page[aria-hidden='true'] * {
+  pointer-events: none !important;
+}
+.ld-stage.is-sliding .ld-stage__page[aria-hidden='true'],
+.ld-stage.is-paging .ld-stage__page[aria-hidden='true'] {
+  display: flex;
+  visibility: visible;
+  pointer-events: auto;
+}
+.ld-stage.is-sliding .ld-stage__page[aria-hidden='true'] *,
+.ld-stage.is-paging .ld-stage__page[aria-hidden='true'] * {
+  pointer-events: auto;
 }
 
 .ld-stage__page-inner {
-  min-height: 100%;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
   pointer-events: auto;
+}
+
+.ld-stage__page-inner::-webkit-scrollbar {
+  display: none;
 }
 
 .ld-walk {
@@ -9341,6 +9397,35 @@ button.ld-option {
   }
 }
 
+@keyframes ld-arrivals-backdrop-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes ld-arrivals-sheet-out {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(100%);
+  }
+}
+
+.ld-arrivals-backdrop.is-closing,
+.ld-line-picker-backdrop.is-closing {
+  animation: ld-arrivals-backdrop-out 0.28s ease-in forwards;
+  pointer-events: none;
+}
+
+.ld-arrivals-backdrop.is-closing:not(.is-drag-dismiss) .ld-arrivals,
+.ld-line-picker-backdrop.is-closing .ld-line-picker {
+  animation: ld-arrivals-sheet-out 0.28s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
 .ld-arrivals__drag {
   flex: 0 0 auto;
   cursor: grab;
@@ -9639,12 +9724,16 @@ button.ld-option {
   cursor: grab;
   touch-action: none;
   user-select: none;
-  animation: trip-pip-in 0.22s ease-out;
+}
+
+/* One-shot mount only — never on the base class, or drop clears
+   `animation: none` from `.is-dragging` and replays the entrance. */
+.trip-pip.is-entering {
+  animation: trip-pip-in 0.22s ease-out both;
 }
 
 .trip-pip.is-dragging {
   cursor: grabbing;
-  animation: none;
 }
 
 .trip-pip.is-dragging .trip-pip__card {
@@ -10740,11 +10829,15 @@ button.home-card-dots__dot {
   padding: 6px 16px 8px;
   background: var(--surface);
   transition: box-shadow 0.2s ease;
+  /* Containing block for the absolute summary (sticky alone is unreliable on some mobile WebViews). */
+  isolation: isolate;
 }
 .results-sticky.is-compact {
   box-shadow: 0 6px 10px -8px rgba(0, 0, 0, 0.7);
 }
 .results-sticky .results-toolbar {
+  position: relative;
+  z-index: 1; /* chips stay above the summary if layout ever overlaps */
   margin: 0;
 }
 .results-sticky__summary {
@@ -10762,6 +10855,7 @@ button.home-card-dots__dot {
   opacity: 0;
   transform: translateY(6px);
   pointer-events: none;
+  z-index: 0;
   transition:
     opacity 0.2s ease,
     transform 0.2s ease;
