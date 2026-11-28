@@ -15,6 +15,7 @@ import type {
   ItineraryWalkRowProps,
 } from './types';
 import { t } from '../../lib/i18n';
+import { transferAlightLegs } from '../../lib/journeyTransfers';
 
 interface Endpoint {
   name: string;
@@ -79,6 +80,7 @@ function TransitRow({
   onStopClick,
   alternatives,
   departNow,
+  transferTo,
 }: ItineraryTransitRowProps) {
   const middle = leg.intermediateStops.slice(1, -1);
   const routes = alternatives && alternatives.length > 0 ? alternatives : [leg.route];
@@ -130,14 +132,37 @@ function TransitRow({
         </details>
       )}
 
-      <button
-        type="button"
-        className="itin__stop"
-        onClick={() => leg.to.stopId && onStopClick(leg.to.stopId)}
-      >
-        <span>{leg.toName}</span>
-        <span>{formatClock12h(leg.arrival)}</span>
-      </button>
+      {transferTo ? (
+        <button
+          type="button"
+          className="itin__stop itin__stop--transfer"
+          onClick={() => leg.to.stopId && onStopClick(leg.to.stopId)}
+        >
+          <span className="itin__transfer-main">
+            <span className="itin__transfer-tag">{t('Get off to transfer')}</span>
+            <span className="itin__transfer-name">{leg.toName}</span>
+            <span className="itin__transfer-next">
+              <span>{t('Change to')}</span>
+              <BundledLineBadge routes={[transferTo.route]} />
+              {transferTo.walkM > 0 ? (
+                <span className="itin__transfer-walk">
+                  {t('after a {dist} walk', { dist: formatDistance(transferTo.walkM) })}
+                </span>
+              ) : null}
+            </span>
+          </span>
+          <span>{formatClock12h(leg.arrival)}</span>
+        </button>
+      ) : (
+        <button
+          type="button"
+          className="itin__stop"
+          onClick={() => leg.to.stopId && onStopClick(leg.to.stopId)}
+        >
+          <span>{leg.toName}</span>
+          <span>{formatClock12h(leg.arrival)}</span>
+        </button>
+      )}
       <div className="itin__sub">
         {leg.route.agency} · {t('{time} ride', { time: formatDuration(leg.durationSec) })}
       </div>
@@ -157,6 +182,7 @@ export function ItineraryTimeline({
   const origin = originOf(legs);
   const firstIsTransit = first?.mode === 'transit';
 
+  const transfers = transferAlightLegs(legs);
   let transitIdx = 0;
 
   return (
@@ -192,6 +218,10 @@ export function ItineraryTimeline({
               onStopClick={onStopClick}
               alternatives={alts}
               departNow={departNow}
+              transferTo={(() => {
+                const x = transfers.get(i);
+                return x ? { route: x.toLeg.route, walkM: x.walkM } : undefined;
+              })()}
             />
           </ItineraryRow>
         );
