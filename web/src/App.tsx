@@ -276,7 +276,14 @@ export default function App() {
   const [shiftedJourney, setShiftedJourney] = useState<Journey | null>(null);
   const activeJourney: Journey | null =
     shiftedJourney ?? journeys[state.selectedJourney]?.journey ?? journeys[0]?.journey ?? null;
-  const mapJourney = activeTab === "directions" ? activeJourney : null;
+  // Live navigation draws the trip being navigated, not whatever the results list
+  // holds: after the app is reopened (session restored) there are no results, and
+  // the map showed only the stop dots with no route line.
+  const mapJourney = tripLive && activeTrip
+    ? activeTrip.journey
+    : activeTab === "directions"
+      ? activeJourney
+      : null;
   // On a route the drawn line already shows where to board; generic "stops around you" dots only confuse.
   const NO_STOPS = useMemo<Stop[]>(() => [], []);
   /** A live bus the user tapped: its whole route is drawn until dismissed. */

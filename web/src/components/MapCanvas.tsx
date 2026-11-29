@@ -689,9 +689,8 @@ export function MapCanvas({
       );
     };
 
-    if (map.isStyleLoaded()) draw();
-    else map.once('load', draw);
-  }, [lineGeometry]);
+    return whenStyleReady(map, draw);
+  }, [lineGeometry, styleEpoch]);
 
   // Non-selected journey alternatives (comparison overlay).
   useEffect(() => {
@@ -733,8 +732,7 @@ export function MapCanvas({
       });
     };
 
-    if (map.isStyleLoaded()) draw();
-    else map.once('load', draw);
+    return whenStyleReady(map, draw);
   }, [ghostJourneyPolylines, styleEpoch]);
 
   // Where the bus comes from before the boarding stop, so approaching live buses
@@ -778,8 +776,7 @@ export function MapCanvas({
         beforeId,
       );
     };
-    if (map.isStyleLoaded()) draw();
-    else map.once('load', draw);
+    return whenStyleReady(map, draw);
   }, [approachLines, styleEpoch]);
 
   // Journey geometry: one line per transit leg, dashed for walking.
@@ -921,8 +918,7 @@ export function MapCanvas({
       }
     };
 
-    if (map.isStyleLoaded()) draw();
-    else map.once('load', draw);
+    return whenStyleReady(map, draw);
   }, [journey, fitToJourney, fitKey, styleEpoch]);
 
   // Pre-start route preview: origin + destination pins (board/alight take over after Start).
@@ -1041,8 +1037,7 @@ export function MapCanvas({
         { padding: { top: 100, bottom: 340, left: 40, right: 40 }, maxZoom: 16, duration: 600 }
       );
     };
-    if (map.isStyleLoaded()) fitOrEase();
-    else map.once('load', fitOrEase);
+    return whenStyleReady(map, fitOrEase);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusLegIndex, journey]);
 
@@ -1121,9 +1116,8 @@ export function MapCanvas({
       }
     };
 
-    if (map.isStyleLoaded()) apply();
-    else map.once('load', apply);
-  }, [activeLegIndex, journey]);
+    return whenStyleReady(map, apply);
+  }, [activeLegIndex, journey, styleEpoch, fitKey]);
 
   // Ride stops: one small dot per stop the bus calls at (board, every middle stop, alight).
   const stopsByLeg = useMemo(() => {
@@ -1187,8 +1181,7 @@ export function MapCanvas({
       map.moveLayer(RIDE_STOPS_ID);
     };
     // 'load' has long fired by the time a route opens; wait for the next idle instead.
-    if (map.isStyleLoaded()) draw();
-    else map.once('idle', draw);
+    return whenStyleReady(map, draw);
   }, [stopsByLeg, journey, activeLegIndex, styleEpoch, fitKey]);
 
   // A tapped live bus's route: grey where it has been, coloured ahead, stop dots.
@@ -1244,8 +1237,7 @@ export function MapCanvas({
         },
       });
     };
-    if (map.isStyleLoaded()) draw();
-    else map.once('idle', draw);
+    return whenStyleReady(map, draw);
   }, [vehicleRoute, styleEpoch]);
 
   // Frame the whole route once when a bus is picked (not on every refresh).
@@ -1367,6 +1359,39 @@ export function MapCanvas({
         : null}
     </>
   );
+}
+
+/**
+ * Run `fn` now if the style is ready, else on the next moment it is.
+ * Not `once('load')`: 'load' fires only once per map, so after the app comes
+ * back from the background (tiles reloading) or a basemap fallback a deferred
+ * draw waited forever and the journey line vanished. Returns a cancel for
+ * effect cleanup so a stale draw can't land after a newer one.
+ */
+function whenStyleReady(map: maplibregl.Map, fn: () => void): () => void {
+  if (map.isStyleLoaded()) {
+    fn();
+    return () => {};
+  }
+  let done = false;
+  const run = () => {
+    if (done || !map.isStyleLoaded()) return;
+    done = true;
+    stop();
+    fn();
+  };
+  const stop = () => {
+    map.off('idle', run);
+    map.off('styledata', run);
+    map.off('sourcedata', run);
+  };
+  map.on('idle', run);
+  map.on('styledata', run);
+  map.on('sourcedata', run);
+  return () => {
+    done = true;
+    stop();
+  };
 }
 
 function emptyFc(): GeoJSON.FeatureCollection {
