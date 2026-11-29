@@ -1232,10 +1232,16 @@ export default function App() {
 
   /** Called when user pages the LegPager dots during active trip. */
   const handleSelectTripLeg = useCallback((legIndex: number) => {
+    // Back on the step you're on now: centre on yourself again and follow.
+    if (legIndex === activeTrip?.legIndex) {
+      setTripFocusLegIndex(null);
+      setMapUserPanned(false);
+      return;
+    }
     setTripFocusLegIndex(legIndex);
     // Previewing another step pauses auto-follow (Moovit behaviour).
     setMapUserPanned(true);
-  }, []);
+  }, [activeTrip?.legIndex]);
 
   /** Recenter map on user during active trip + hide the recenter button. */
   const handleTripRecenter = useCallback(async () => {
@@ -1464,6 +1470,9 @@ export default function App() {
             tripLive &&
             !mapUserPanned &&
             (tripFocusLegIndex == null || tripFocusLegIndex === activeTrip?.legIndex)
+          }
+          followZoom={
+            activeTrip?.phase === "onboard" || activeTrip?.phase === "alight" ? 14.5 : 16
           }
           focusLegIndex={
             tripLive && tripFocusLegIndex != null && tripFocusLegIndex !== activeTrip?.legIndex

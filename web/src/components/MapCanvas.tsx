@@ -69,6 +69,8 @@ interface MapCanvasProps {
    * Intended for active trip mode; disables the passive center-on-change behaviour.
    */
   followUser?: boolean;
+  /** Zoom while following the rider (riding wants more road ahead than walking). */
+  followZoom?: number;
   /**
    * When set (and different from activeLegIndex), one-shot pans + fits the map
    * to show that journey leg's geometry. Used when user pages the LegPager dots
@@ -250,6 +252,7 @@ export function MapCanvas({
   activeLegIndex = null,
   followUser = false,
   focusLegIndex = null,
+  followZoom = 16,
   onUserPan,
   liveFocus = null,
   liveFocusLoading = false,
@@ -1027,11 +1030,11 @@ export function MapCanvas({
     map.easeTo({
       center: [userLocation.lon, userLocation.lat],
       offset: visibleTargetOffset(map.getContainer()),
-      zoom: 16,
+      zoom: followZoom,
       duration: 300,
     });
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [followUser, userLocation?.lat, userLocation?.lon]);
+  }, [followUser, followZoom, userLocation?.lat, userLocation?.lon]);
 
   // Pager-driven leg focus: when user pages to a different leg during an active trip,
   // one-shot fitBounds to that leg's geometry so they can preview it on the map.
