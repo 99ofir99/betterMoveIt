@@ -187,6 +187,8 @@ export class LiveVehicleLayer {
     }
     e.el.classList.toggle('is-spotlight', lit);
     e.el.classList.toggle('is-dimmed', spot && !lit);
+    const faded = !!v.faded && !lit;
+    e.el.classList.toggle('is-faded', faded);
     const label = v.lineName || v.routeId || '';
     e.line.textContent = label;
     e.el.setAttribute('aria-label', `Bus ${label}, updated ${formatVehicleAge(v.timestamp)}`);
@@ -195,7 +197,7 @@ export class LiveVehicleLayer {
     e.heading.hidden = !hasBearing;
     if (hasBearing) this.rotateHeading(e);
     // Lit buses render above the crowd.
-    e.el.style.zIndex = lit ? '3' : spot ? '1' : '2';
+    e.el.style.zIndex = lit ? '3' : spot || faded ? '1' : '2';
   }
 
   private rotateHeading(e: Entry): void {

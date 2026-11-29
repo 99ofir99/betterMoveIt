@@ -160,6 +160,8 @@ export const HE: Record<string, string> = {
   'Which buses of the line to show on the map': 'אילו אוטובוסים של הקו להציג במפה',
   'All buses': 'כל האוטובוסים',
   'Only on their way to me': 'רק בדרך אליי',
+  'Favourite lines in live location': 'קווים מועדפים במיקום חי',
+  "Also show your favourite lines' buses next to the lines of your route": 'להציג גם את האוטובוסים של הקווים המועדפים, בנוסף לקווים של המסלול',
   Later: 'מאוחר יותר',
   'Latest departure': 'יציאה אחרונה',
   'Least walking': 'הכי מעט הליכה',

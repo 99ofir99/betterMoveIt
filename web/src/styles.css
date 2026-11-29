@@ -4832,6 +4832,11 @@ select {
   opacity: 0.4;
 }
 
+/* Live trip: buses that are not the line of the step on screen. */
+.live-bus.is-faded {
+  opacity: 0.3;
+}
+
 @keyframes live-bus-blink {
   0%,
   100% {
