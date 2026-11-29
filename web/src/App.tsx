@@ -1231,6 +1231,16 @@ export default function App() {
   }, [state, tripLive]);
 
   /** Called when user pages the LegPager dots during active trip. */
+  // The trip moved to a new step (or wait → ride): drop any step the rider was
+  // previewing and follow them again, like the step pager does. Otherwise the
+  // map stayed on an old preview (e.g. the first walk) during the last walk.
+  const tripStepKey = activeTrip ? `${activeTrip.legIndex}|${activeTrip.phase}` : "";
+  useEffect(() => {
+    if (!tripStepKey) return;
+    setTripFocusLegIndex(null);
+    setMapUserPanned(false);
+  }, [tripStepKey]);
+
   const handleSelectTripLeg = useCallback((legIndex: number) => {
     // Back on the step you're on now: centre on yourself again and follow.
     if (legIndex === activeTrip?.legIndex) {
