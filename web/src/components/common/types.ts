@@ -31,6 +31,8 @@ export interface ActionPillProps {
   onClick: () => void;
   /** Toggle state (e.g. live location on). */
   pressed?: boolean;
+  /** Live-location pill: pressed shows the green "on" glow. */
+  live?: boolean;
   /** Small count bubble (e.g. live buses on the map). */
   badge?: number;
   /** Overrides the accessible name when it differs from `label`. */

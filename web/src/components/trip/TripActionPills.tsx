@@ -29,6 +29,7 @@ export function TripActionPills({
           icon={<LiveBusIcon size={22} />}
           onClick={onToggleLiveBuses}
           pressed={liveBusesActive}
+          live
           badge={liveBusCount}
         />
       )}

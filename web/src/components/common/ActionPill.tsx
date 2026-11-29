@@ -11,9 +11,11 @@ export function ActionPill({
   ariaLabel,
   className,
   badge,
+  live = false,
 }: ActionPillProps) {
   // Moovit keeps the "Live location" label; pressed = green glow, not a label swap.
-  const liveOn = Boolean(pressed && tone === 'blue' && /live/i.test(label));
+  // Explicit flag: the Hebrew label has no "live" in it.
+  const liveOn = Boolean(pressed && live);
 
   return (
     <button

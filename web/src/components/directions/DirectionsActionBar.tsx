@@ -59,6 +59,7 @@ export function DirectionsActionBar({
           icon={<LiveBusIcon size={20} />}
           onClick={onToggleLiveBuses}
           pressed={liveBusesActive}
+          live
           badge={liveBusCount}
         />
       )}

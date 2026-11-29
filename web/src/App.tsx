@@ -1068,6 +1068,19 @@ export default function App() {
     setLiveToast(null);
   }, []);
 
+  // Live location starts pressed: on for every new trip and every new set of
+  // route results. A tap on the pressed button turns it off (see handle*Live).
+  const turnOnLiveBuses = useCallback(() => {
+    setLiveBuses(true);
+    saveSettings({ showLiveBuses: true });
+  }, []);
+  useEffect(() => {
+    if (tripActive) turnOnLiveBuses();
+  }, [tripActive, turnOnLiveBuses]);
+  useEffect(() => {
+    if (rankedJourneys.length > 0) turnOnLiveBuses();
+  }, [rankedJourneys, turnOnLiveBuses]);
+
   /** Boarding stop of the first bus leg at/after `fromLeg` — where the user waits. */
   const liveAnchorForJourney = useCallback(
     (journey: Journey | null | undefined, fromLeg = 0): LatLon | null => {
@@ -1084,12 +1097,18 @@ export default function App() {
   );
 
   const handleDirectionsLive = useCallback(() => {
+    if (liveBuses) {
+      turnOffLiveBuses();
+      return;
+    }
     const card = journeys[state.selectedJourney] ?? journeys[0];
     requestLiveFocus(
       liveAnchorForJourney(activeJourney),
       lineKeysForNextLiveLeg(activeJourney, 0, card?.transitAlternatives),
     );
   }, [
+    liveBuses,
+    turnOffLiveBuses,
     requestLiveFocus,
     liveAnchorForJourney,
     activeJourney,
@@ -1098,6 +1117,10 @@ export default function App() {
   ]);
 
   const handleTripLive = useCallback(() => {
+    if (liveBuses) {
+      turnOffLiveBuses();
+      return;
+    }
     const fromLeg = activeTrip?.legIndex ?? 0;
     requestLiveFocus(
       liveAnchorForJourney(activeTrip?.journey, fromLeg),
@@ -1108,6 +1131,8 @@ export default function App() {
       ),
     );
   }, [
+    liveBuses,
+    turnOffLiveBuses,
     requestLiveFocus,
     liveAnchorForJourney,
     activeTrip?.journey,
