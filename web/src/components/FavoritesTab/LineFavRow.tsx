@@ -8,7 +8,7 @@ import { isHeavyRailRoute, railTrainNumber } from '../../lib/railLabel';
 import { isLightRailRoute } from '../../lib/transportMode';
 import type { LineRowProps } from './types';
 import { t } from '../../lib/i18n';
-import { operatorColor } from '../../lib/operatorColor';
+import { busBadgeColor } from '../../lib/lineColor';
 
 function favLineMode(line: LineRowProps['item']['line']): 'bus' | 'rail' | 'tram' {
   if (isLightRailRoute(line)) return 'tram';
@@ -27,7 +27,7 @@ export function LineFavRow({ item, onOpen, onRemove }: LineRowProps) {
   return (
     <div className="fav-row fav-row--line">
       <button type="button" className="fav-row__main fav-row__main--line" onClick={onOpen}>
-        <LineBadge label={name} mode={favLineMode(item.line)} accentColor={operatorColor(item.line)} />
+        <LineBadge label={name} mode={favLineMode(item.line)} accentColor={busBadgeColor(item.line)} />
         <span className="fav-row__body">
           <span className="fav-row__name" dir="auto">
             {subtitle ? <LineEndpoints text={subtitle} /> : item.line.agency}

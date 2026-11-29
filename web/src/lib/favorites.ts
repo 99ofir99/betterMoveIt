@@ -111,9 +111,25 @@ export function isFavoriteLine(lineId: string): boolean {
 }
 
 /**
- * Fill missing gtfsId / agencyId on saved favourite lines (needed so Live
- * location can tell two "19"s apart). `fetchLine` should return the current
- * Line for that route index; returns true when localStorage was updated.
+ * Does this saved line lack data that the app needs to show / track it?
+ *
+ * Favourites are stored snapshots of the Line the user starred. Snapshots from
+ * older builds have no `gtfsId` (live buses) and, more visibly, no `agencyId` /
+ * `agency` at all — and without the operator the badge strip can only fall back
+ * to the default teal instead of the Moovit operator colour every other screen
+ * shows (the colour is derived from the operator, never stored).
+ */
+export function favoriteLineNeedsRefresh(line: Line): boolean {
+  if (!line.gtfsId) return true;
+  const operatorKnown = Boolean((line.agencyId || '').trim() || (line.agency || '').trim());
+  return !operatorKnown;
+}
+
+/**
+ * Fill missing gtfsId / operator (agencyId, agency) on saved favourite lines
+ * (gtfsId is needed so Live location can tell two "19"s apart; the operator
+ * drives the badge colour). `fetchLine` should return the current Line for that
+ * route index; returns true when localStorage was updated.
  */
 export async function ensureFavoriteLineGtfsIds(
   fetchLine: (index: number) => Promise<Line | null | undefined>,
@@ -121,23 +137,32 @@ export async function ensureFavoriteLineGtfsIds(
   const state = loadFavorites();
   let changed = false;
   for (const fav of state.lines) {
-    if (fav.line.gtfsId || fav.line.index == null) continue;
+    if (!favoriteLineNeedsRefresh(fav.line) || fav.line.index == null) continue;
     try {
       const line = await fetchLine(fav.line.index);
-      if (!line?.gtfsId) continue;
+      if (!line) continue;
       // Route index drifts across GTFS rebuilds — refuse a mismatched corridor
       // so Live location does not track a random bus (e.g. 82) under an old favourite.
       const wantName = (fav.line.shortName || '').trim();
       const gotName = (line.shortName || '').trim();
       if (wantName && gotName && wantName !== gotName) continue;
       if (fav.line.agencyId && line.agencyId && fav.line.agencyId !== line.agencyId) continue;
-      fav.line = {
+      const next = {
         ...fav.line,
-        gtfsId: line.gtfsId,
+        gtfsId: line.gtfsId || fav.line.gtfsId,
         oppositeGtfsId: line.oppositeGtfsId ?? fav.line.oppositeGtfsId,
         agencyId: line.agencyId ?? fav.line.agencyId,
         agency: line.agency ?? fav.line.agency,
       };
+      if (
+        next.gtfsId === fav.line.gtfsId &&
+        next.oppositeGtfsId === fav.line.oppositeGtfsId &&
+        next.agencyId === fav.line.agencyId &&
+        next.agency === fav.line.agency
+      ) {
+        continue;
+      }
+      fav.line = next;
       changed = true;
     } catch {
       /* keep legacy key until the next launch */
