@@ -56,6 +56,20 @@ export function SettingsPanel({ settings, onPatch, onBack }: SettingsPanelProps)
 
       <label className="more-setting">
         <span className="more-setting__text">
+          <span className="more-setting__label">{t("Favourite lines in live location")}</span>
+          <span className="more-setting__hint">
+            {t("Also show your favourite lines' buses next to the lines of your route")}
+          </span>
+        </span>
+        <input
+          type="checkbox"
+          checked={settings.liveShowFavorites}
+          onChange={(e) => onPatch('liveShowFavorites', e.target.checked)}
+        />
+      </label>
+
+      <label className="more-setting">
+        <span className="more-setting__text">
           <span className="more-setting__label">{t("Language")}</span>
         </span>
         <select

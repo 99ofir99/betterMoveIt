@@ -79,6 +79,8 @@ import {
   liveKeyLabel,
   liveKeysForRoute,
   prioritizeVehicles,
+  toPreferredKeySet,
+  vehicleMatchesPreferred,
 } from "./lib/prioritizeVehicles";
 import { LiveToast } from "./components/live";
 import type { LiveToastState } from "./components/live/types";
@@ -158,6 +160,8 @@ export default function App() {
   const [liveBuses, setLiveBuses] = useState(() => loadSettings().showLiveBuses);
   /** Setting: live location shows only buses still on their way to the rider's stop. */
   const [liveApproachingOnly, setLiveApproachingOnly] = useState(() => loadSettings().liveApproachingOnly);
+  /** Setting: favourite lines' buses also show next to the route / line in focus. */
+  const [liveShowFavorites, setLiveShowFavorites] = useState(() => loadSettings().liveShowFavorites);
   // Whether the advanced PlanForm overlay is open (instead of HomeScreen)
   const [showPlanForm, setShowPlanForm] = useState(false);
   // Active-trip: which leg the user has focused on the map via the leg pager dots.
@@ -299,6 +303,12 @@ export default function App() {
           activeTrip.transitAlternatives,
         ),
       );
+      // A later step the rider swiped to: its line's buses too.
+      if (tripFocusLegIndex != null && activeTrip.journey.legs[tripFocusLegIndex]?.mode === "transit") {
+        keys.push(
+          ...lineKeysForNextLiveLeg(activeTrip.journey, tripFocusLegIndex, activeTrip.transitAlternatives),
+        );
+      }
     }
     // Planned itinerary only while results/detail are open — not on stop/home leftovers.
     if (activeTab === "directions" && state.panel === "journeys" && !tripActive && activeJourney) {
@@ -316,13 +326,17 @@ export default function App() {
     activeTrip?.transitAlternatives,
     tripActive,
     journeys,
+    tripFocusLegIndex,
   ]);
   const preferredLineKeys = useMemo(() => {
     // focusedLineKeys only apply while Line Detail is open — never after close.
     const focused = selectedLineId ? focusedLineKeys : [];
-    const keys = [...favoriteLineKeys, ...journeyLineKeys, ...focused];
+    const relevant = [...journeyLineKeys, ...focused];
+    // Setting off: favourites only when nothing else is in focus (plain map).
+    const favs = liveShowFavorites || relevant.length === 0 ? favoriteLineKeys : [];
+    const keys = [...favs, ...relevant];
     return [...new Set(keys.map((k) => k.trim()).filter(Boolean))];
-  }, [favoriteLineKeys, journeyLineKeys, focusedLineKeys, selectedLineId]);
+  }, [favoriteLineKeys, journeyLineKeys, focusedLineKeys, selectedLineId, liveShowFavorites]);
 
   // Prefetch whenever we have lines to track — markers appear as soon as any map shows.
   const showVehicles = liveBuses && preferredLineKeys.length > 0;
@@ -365,6 +379,14 @@ export default function App() {
     [legShapes],
   );
   const tripLegIndex = activeTrip?.legIndex ?? -1;
+  /** Live trip, favourites off: line keys of the wait/ride step on screen (others fade). */
+  const tripStepKeys = useMemo(() => {
+    if (!tripLive || liveShowFavorites || !activeTrip?.journey) return null;
+    const step = tripFocusLegIndex ?? activeTrip.legIndex ?? 0;
+    if (activeTrip.journey.legs[step]?.mode !== "transit") return null;
+    const keys = lineKeysForNextLiveLeg(activeTrip.journey, step, activeTrip.transitAlternatives);
+    return keys.length ? keys : null;
+  }, [tripLive, liveShowFavorites, activeTrip?.journey, activeTrip?.legIndex, activeTrip?.transitAlternatives, tripFocusLegIndex]);
   const tripPhase = activeTrip?.phase;
   const lineBoardStop = lineContext?.stop;
   const vehicles = useMemo(() => {
@@ -384,10 +406,15 @@ export default function App() {
         boardAt: lineBoardStop ? { lat: lineBoardStop.lat, lon: lineBoardStop.lon } : undefined,
       });
     }
-    return snapVehiclesToTracks(shownVehicles, tracks, [...favoriteLineKeys, ...focusedLineKeys], {
+    const snapped = snapVehiclesToTracks(shownVehicles, tracks, [...favoriteLineKeys, ...focusedLineKeys], {
       approachingOnly: liveApproachingOnly,
     });
+    if (!tripStepKeys) return snapped;
+    // Wait / ride step on screen: only that line stands out, the rest fade.
+    const stepSet = toPreferredKeySet(tripStepKeys);
+    return snapped.map((v) => (vehicleMatchesPreferred(v, stepSet) ? v : { ...v, faded: true }));
   }, [
+    tripStepKeys,
     shownVehicles,
     legShapes,
     lineGeometry,
@@ -550,6 +577,7 @@ export default function App() {
       const s = loadSettings();
       setLiveBuses(s.showLiveBuses);
       setLiveApproachingOnly(s.liveApproachingOnly);
+      setLiveShowFavorites(s.liveShowFavorites);
     };
     window.addEventListener(SETTINGS_CHANGED_EVENT, onSettingsChanged);
     return () => window.removeEventListener(SETTINGS_CHANGED_EVENT, onSettingsChanged);

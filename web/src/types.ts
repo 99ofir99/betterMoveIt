@@ -331,6 +331,8 @@ export interface VehiclePosition {
   speed?: number;
   timestamp: number;
   stopCode?: string;
+  /** Client-only: drawn faint because it is not the line of the trip step on screen. */
+  faded?: boolean;
 }
 
 /** GET /api/vehicles/route — the line pattern a live bus is driving. */

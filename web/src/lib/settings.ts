@@ -14,6 +14,8 @@ export interface AppSettings {
   showLiveBuses: boolean;
   /** Live location: only buses that have not yet passed the rider's stop (default: all buses of the line). */
   liveApproachingOnly: boolean;
+  /** Live location: also show favourite lines' buses next to the lines of the current route / line. */
+  liveShowFavorites: boolean;
   maxWalkM: number;
   locale: 'he' | 'en';
   transportPrefs?: TransportPrefs;
@@ -27,6 +29,7 @@ const DEFAULTS: AppSettings = {
   wheelchair: false,
   showLiveBuses: true,
   liveApproachingOnly: false,
+  liveShowFavorites: true,
   maxWalkM: 1200,
   locale: 'en',
   transportPrefs: {
