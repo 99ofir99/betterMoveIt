@@ -40,6 +40,22 @@ export function SettingsPanel({ settings, onPatch, onBack }: SettingsPanelProps)
 
       <label className="more-setting">
         <span className="more-setting__text">
+          <span className="more-setting__label">{t("Live location buses")}</span>
+          <span className="more-setting__hint">{t("Which buses of the line to show on the map")}</span>
+        </span>
+        <select
+          value={settings.liveApproachingOnly ? 'coming' : 'all'}
+          onChange={(e) => onPatch('liveApproachingOnly', e.target.value === 'coming')}
+          aria-label={t("Live location buses")}
+          className="more-setting__select"
+        >
+          <option value="all">{t("All buses")}</option>
+          <option value="coming">{t("Only on their way to me")}</option>
+        </select>
+      </label>
+
+      <label className="more-setting">
+        <span className="more-setting__text">
           <span className="more-setting__label">{t("Language")}</span>
         </span>
         <select

@@ -86,3 +86,36 @@ describe('shapeBefore', () => {
     expect(head[head.length - 1][1]).toBeCloseTo(34.86, 6);
   });
 });
+
+describe('approachingOnly (Live location setting)', () => {
+  // Rider boards at lon 34.85, the middle of the east-bound line.
+  const track = { keys: ['18|500'], coords: EAST, exclusive: true, boardAt: { lat: 32.0, lon: 34.85 } };
+  const before = bus({ vehicleId: 'before', lon: 34.82, bearing: 90 });
+  const passed = bus({ vehicleId: 'passed', lon: 34.88, bearing: 90 });
+  const atStop = bus({ vehicleId: 'at', lon: 34.8502, bearing: 90 });
+  const otherLine = bus({ vehicleId: 'other', operatorRef: '5', lineName: '1', lon: 34.88 });
+
+  it('shows every bus of the line by default', () => {
+    const out = snapVehiclesToTracks([before, passed], [track]);
+    expect(out.map((v) => v.vehicleId)).toEqual(['before', 'passed']);
+  });
+
+  it('keeps only buses that have not yet passed the boarding stop', () => {
+    const out = snapVehiclesToTracks([before, passed, atStop, otherLine], [track], [], {
+      approachingOnly: true,
+    });
+    expect(out.map((v) => v.vehicleId)).toEqual(['before', 'at', 'other']);
+  });
+
+  it('hides an off-line bus of the line even when it is a kept line', () => {
+    const away = bus({ vehicleId: 'away', lat: 32.05, lon: 34.82 });
+    const out = snapVehiclesToTracks([away], [track], ['18|500'], { approachingOnly: true });
+    expect(out).toEqual([]);
+  });
+
+  it('does nothing for a track without a boarding stop', () => {
+    const plain = { keys: ['18|500'], coords: EAST };
+    const out = snapVehiclesToTracks([passed], [plain], [], { approachingOnly: true });
+    expect(out).toHaveLength(1);
+  });
+});

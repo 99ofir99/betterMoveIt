@@ -27,7 +27,20 @@ export interface VehicleTrack {
   coords: [number, number][];
   /** Hide buses of these keys that are not on this shape (journey legs). */
   exclusive?: boolean;
+  /**
+   * The rider's boarding stop on this shape. With `approachingOnly`, buses of
+   * these keys show only while they are on the shape and have not yet passed it.
+   */
+  boardAt?: LatLon;
 }
+
+export interface SnapOptions {
+  /** Setting "only buses on their way to me": drop buses past the boarding stop. */
+  approachingOnly?: boolean;
+}
+
+/** A bus this close past the stop is still treated as arriving (GPS jitter / dwelling). */
+export const PASSED_STOP_SLACK_M = 40;
 
 export interface Projection {
   lat: number;
@@ -38,6 +51,8 @@ export interface Projection {
   bearing: number;
   /** Segment index + fraction, increasing in driving order. */
   along: number;
+  /** Distance along the line from its start to the projected point, metres. */
+  alongM: number;
 }
 
 const M_PER_DEG_LAT = 111_320;
@@ -48,6 +63,7 @@ export function projectOntoLine(p: LatLon, coords: [number, number][]): Projecti
   const kx = M_PER_DEG_LAT * Math.cos((p.lat * Math.PI) / 180);
   const ky = M_PER_DEG_LAT;
   let best: Projection | null = null;
+  let startM = 0;
   for (let i = 0; i < coords.length - 1; i++) {
     const [aLat, aLon] = coords[i];
     const [bLat, bLon] = coords[i + 1];
@@ -61,6 +77,9 @@ export function projectOntoLine(p: LatLon, coords: [number, number][]): Projecti
     const x = ax + dx * t;
     const y = ay + dy * t;
     const d = Math.hypot(x, y);
+    const segM = Math.sqrt(len2);
+    const segStartM = startM;
+    startM += segM;
     if (best && d >= best.distM) continue;
     best = {
       lat: aLat + (bLat - aLat) * t,
@@ -68,6 +87,7 @@ export function projectOntoLine(p: LatLon, coords: [number, number][]): Projecti
       distM: d,
       bearing: len2 > 0 ? ((Math.atan2(dx, dy) * 180) / Math.PI + 360) % 360 : 0,
       along: i + t,
+      alongM: segStartM + segM * t,
     };
   }
   return best;
@@ -79,14 +99,17 @@ function headingDiff(a: number, b: number): number {
 }
 
 /** Best on-line projection for a vehicle among tracks, or null when it is off all of them. */
-function snapOne(v: VehiclePosition, tracks: Array<{ coords: [number, number][] }>): Projection | null {
-  let best: Projection | null = null;
+function snapOne<T extends { coords: [number, number][] }>(
+  v: VehiclePosition,
+  tracks: T[],
+): (Projection & { track: T }) | null {
+  let best: (Projection & { track: T }) | null = null;
   const hasBearing = v.bearing != null && Number.isFinite(v.bearing);
   for (const track of tracks) {
     const proj = projectOntoLine(v, track.coords);
     if (!proj || proj.distM > SNAP_MAX_M) continue;
     if (hasBearing && headingDiff(v.bearing as number, proj.bearing) > MAX_HEADING_DIFF) continue;
-    if (!best || proj.distM < best.distM) best = proj;
+    if (!best || proj.distM < best.distM) best = { ...proj, track };
   }
   return best;
 }
@@ -99,10 +122,14 @@ export function snapVehiclesToTracks(
   vehicles: VehiclePosition[],
   tracks: VehicleTrack[],
   keepKeys: Iterable<string> = [],
+  opts: SnapOptions = {},
 ): VehiclePosition[] {
   const usable = tracks.filter((t) => t.coords.length >= 2 && t.keys.length);
   if (!usable.length || !vehicles.length) return vehicles;
-  const prepared = usable.map((t) => ({ ...t, keySet: toPreferredKeySet(t.keys) }));
+  const prepared = usable.map((t) => {
+    const board = opts.approachingOnly && t.boardAt ? projectOntoLine(t.boardAt, t.coords) : null;
+    return { ...t, keySet: toPreferredKeySet(t.keys), boardM: board ? board.alongM : null };
+  });
   const keep = toPreferredKeySet(keepKeys);
   const out: VehiclePosition[] = [];
   for (const v of vehicles) {
@@ -110,6 +137,15 @@ export function snapVehiclesToTracks(
     if (!mine.length) {
       out.push(v);
       continue;
+    }
+    const gated = mine.filter((t) => t.boardM != null);
+    if (gated.length) {
+      // Only buses still on their way to the boarding stop (any of the rider's legs).
+      const coming = gated.some((t) => {
+        const p = snapOne(v, [t]);
+        return p != null && p.alongM <= (t.boardM as number) + PASSED_STOP_SLACK_M;
+      });
+      if (!coming) continue;
     }
     const proj = snapOne(v, mine);
     if (proj) {

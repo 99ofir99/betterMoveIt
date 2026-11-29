@@ -156,6 +156,8 @@ export default function App() {
   const [lineGeometry, setLineGeometry] = useState<[number, number][] | null>(null);
   const [favTick, setFavTick] = useState(0);
   const [liveBuses, setLiveBuses] = useState(() => loadSettings().showLiveBuses);
+  /** Setting: live location shows only buses still on their way to the rider's stop. */
+  const [liveApproachingOnly, setLiveApproachingOnly] = useState(() => loadSettings().liveApproachingOnly);
   // Whether the advanced PlanForm overlay is open (instead of HomeScreen)
   const [showPlanForm, setShowPlanForm] = useState(false);
   // Active-trip: which leg the user has focused on the map via the leg pager dots.
@@ -369,13 +371,42 @@ export default function App() {
     () => legShapes.map((s) => s.approach).filter((c) => c.length >= 2),
     [legShapes],
   );
+  const tripLegIndex = activeTrip?.legIndex ?? -1;
+  const tripPhase = activeTrip?.phase;
+  const lineBoardStop = lineContext?.stop;
   const vehicles = useMemo(() => {
-    const tracks: VehicleTrack[] = legShapes.map((s) => s.track);
+    const tracks: VehicleTrack[] = legShapes.map((s) => {
+      const leg = mapJourney?.legs[s.legIndex];
+      // Boarding stop of a leg not ridden yet; once on the bus, its own bus is past it.
+      const boarded =
+        tripActive &&
+        (s.legIndex < tripLegIndex ||
+          (s.legIndex === tripLegIndex && (tripPhase === "onboard" || tripPhase === "alight")));
+      return s.track.exclusive && leg && !boarded ? { ...s.track, boardAt: leg.from } : s.track;
+    });
     if (lineGeometry && lineGeometry.length >= 2 && focusedLineKeys.length) {
-      tracks.push({ keys: focusedLineKeys, coords: lineGeometry });
+      tracks.push({
+        keys: focusedLineKeys,
+        coords: lineGeometry,
+        boardAt: lineBoardStop ? { lat: lineBoardStop.lat, lon: lineBoardStop.lon } : undefined,
+      });
     }
-    return snapVehiclesToTracks(shownVehicles, tracks, [...favoriteLineKeys, ...focusedLineKeys]);
-  }, [shownVehicles, legShapes, lineGeometry, focusedLineKeys, favoriteLineKeys]);
+    return snapVehiclesToTracks(shownVehicles, tracks, [...favoriteLineKeys, ...focusedLineKeys], {
+      approachingOnly: liveApproachingOnly,
+    });
+  }, [
+    shownVehicles,
+    legShapes,
+    lineGeometry,
+    focusedLineKeys,
+    favoriteLineKeys,
+    mapJourney,
+    tripActive,
+    tripLegIndex,
+    tripPhase,
+    lineBoardStop,
+    liveApproachingOnly,
+  ]);
   const vehiclesCountRef = useRef(0);
   vehiclesCountRef.current = vehicles.length;
   const vehiclesRef = useRef(vehicles);
@@ -525,6 +556,7 @@ export default function App() {
     const onSettingsChanged = () => {
       const s = loadSettings();
       setLiveBuses(s.showLiveBuses);
+      setLiveApproachingOnly(s.liveApproachingOnly);
     };
     window.addEventListener(SETTINGS_CHANGED_EVENT, onSettingsChanged);
     return () => window.removeEventListener(SETTINGS_CHANGED_EVENT, onSettingsChanged);
