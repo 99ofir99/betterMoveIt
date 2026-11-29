@@ -12,6 +12,8 @@ export interface TransportPrefs {
 export interface AppSettings {
   wheelchair: boolean;
   showLiveBuses: boolean;
+  /** Live location: only buses that have not yet passed the rider's stop (default: all buses of the line). */
+  liveApproachingOnly: boolean;
   maxWalkM: number;
   locale: 'he' | 'en';
   transportPrefs?: TransportPrefs;
@@ -24,6 +26,7 @@ export const SETTINGS_CHANGED_EVENT = 'bmi:settings-changed';
 const DEFAULTS: AppSettings = {
   wheelchair: false,
   showLiveBuses: true,
+  liveApproachingOnly: false,
   maxWalkM: 1200,
   locale: 'en',
   transportPrefs: {
