@@ -289,6 +289,7 @@ export function MapCanvas({
   const pickVStopRef = useRef(setPickedVStop);
   /** Increments on basemap style reload so journey/ghost layers are redrawn. */
   const [styleEpoch, setStyleEpoch] = useState(0);
+  const visibilityCleanupRef = useRef<(() => void) | null>(null);
 
   // Keep callbacks fresh without re-creating the map.
   onStopClickRef.current = onStopClick;
@@ -354,10 +355,36 @@ export function MapCanvas({
       setStyleEpoch((n) => n + 1);
     };
     map.on('style.load', onStyleReady);
-    if (map.isStyleLoaded()) onStyleReady();
+    // Back from the background: the GPU context / tiles may have been dropped —
+    // redraw the journey, stops and other overlays.
+    const onVisible = () => {
+      if (document.visibilityState !== 'visible') return;
+      map.resize();
+      map.triggerRepaint();
+      setStyleEpoch((n) => n + 1);
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    // Android drops the WebGL context of a backgrounded app. MapLibre rebuilds
+    // its painter but keeps tiles whose GPU buffers died with the old context, so
+    // our GeoJSON overlays (route line, stop dots) stayed invisible on return
+    // while the basemap recovered as new tiles loaded. Rebuild the style: every
+    // source re-tiles, and style.load bumps styleEpoch so overlays redraw.
+    map.on('webglcontextrestored', () => {
+      map.setStyle(map.getStyle(), { diff: false });
+    });
+    visibilityCleanupRef.current = () => document.removeEventListener('visibilitychange', onVisible);
+    if (styleReady(map)) onStyleReady();
 
     let basemapFallback: 'dark-vector' | 'carto' | 'google-dark' = 'dark-vector';
+    // Once the basemap has rendered, a failed tile is a network blip (e.g. the
+    // phone waking from the background), not a dead tile server. Swapping the
+    // style then wiped the route line mid-trip.
+    let basemapWorked = false;
+    map.once('idle', () => {
+      basemapWorked = true;
+    });
     map.on('error', (e) => {
+      if (basemapWorked) return;
       const msg = e.error?.message?.toLowerCase() ?? '';
       if (!msg.includes('failed') && !msg.includes('ajax') && !msg.includes('style')) return;
       if (basemapFallback === 'dark-vector') {
@@ -422,6 +449,8 @@ export function MapCanvas({
     }
 
     return () => {
+      visibilityCleanupRef.current?.();
+      visibilityCleanupRef.current = null;
       map.remove();
       mapRef.current = null;
       locateControlRef.current = null;
@@ -1362,6 +1391,17 @@ export function MapCanvas({
 }
 
 /**
+ * Layers can be added once the style JSON is in — tiles may still be loading.
+ * isStyleLoaded() also waits for every tile, which during live navigation (the
+ * camera follows the rider every second) is rarely true, so draws were
+ * postponed indefinitely.
+ */
+function styleReady(map: maplibregl.Map): boolean {
+  const style = (map as unknown as { style?: { _loaded?: boolean } }).style;
+  return style?._loaded === true || Boolean(map.isStyleLoaded());
+}
+
+/**
  * Run `fn` now if the style is ready, else on the next moment it is.
  * Not `once('load')`: 'load' fires only once per map, so after the app comes
  * back from the background (tiles reloading) or a basemap fallback a deferred
@@ -1369,13 +1409,13 @@ export function MapCanvas({
  * effect cleanup so a stale draw can't land after a newer one.
  */
 function whenStyleReady(map: maplibregl.Map, fn: () => void): () => void {
-  if (map.isStyleLoaded()) {
+  if (styleReady(map)) {
     fn();
     return () => {};
   }
   let done = false;
   const run = () => {
-    if (done || !map.isStyleLoaded()) return;
+    if (done || !styleReady(map)) return;
     done = true;
     stop();
     fn();
