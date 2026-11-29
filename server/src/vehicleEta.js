@@ -34,6 +34,13 @@ const MAX_SPEED_KMH = 80;
 const MAX_ETA_MIN = 45;
 /** Ignore vehicles farther than this from the stop (metres). */
 const MAX_DISTANCE_M = 12_000;
+/**
+ * Crawl / parked threshold (km/h). A bus that has appeared on the map but has not
+ * left its layover yet reports ~0; crow-flies ETA then undercuts the timetable.
+ */
+const STATIONARY_KMH = 3;
+/** How many minutes earlier than schedule GPS must be before we treat it as premature. */
+const PREMATURE_LIVE_SLACK_MIN = 2;
 
 /**
  * SIRI / Hasadna `velocity` is km/h. Convert to m/s with sane clamps.
@@ -46,6 +53,30 @@ function speedMsFromFeed(raw) {
   }
   const clamped = Math.max(MIN_SPEED_KMH, Math.min(kmh, MAX_SPEED_KMH));
   return clamped / 3.6;
+}
+
+/**
+ * True when the feed reports the bus as parked / not yet rolling.
+ * Missing velocity is *not* stationary — Hasadna often omits it while moving.
+ * @param {{ speed?: number } | null | undefined} v
+ */
+export function isVehicleStationary(v) {
+  const kmh = Number(v?.speed);
+  if (!Number.isFinite(kmh)) return false;
+  return kmh <= STATIONARY_KMH;
+}
+
+/**
+ * GPS pin is up but the bus has not started its journey: crow-flies minutes would
+ * alarm the board (e.g. "3 min" live) while the timetable still says ~10.
+ * Keep schedule until it starts moving.
+ * @param {number | null | undefined} scheduledMin
+ * @param {{ minutes: number, vehicle: object }} eta
+ */
+export function isPrematureStationaryEta(scheduledMin, eta) {
+  if (scheduledMin == null || !Number.isFinite(scheduledMin) || !eta) return false;
+  if (!isVehicleStationary(eta.vehicle)) return false;
+  return eta.minutes < scheduledMin - PREMATURE_LIVE_SLACK_MIN;
 }
 
 /**
@@ -230,6 +261,17 @@ export function applyVehicleEtas(
   });
   for (const [g, { item: eta }] of assigned) {
     const first = g.next[0];
+    // Sitting at the origin / layover with a GPS pin: keep the timetable until it rolls.
+    if (isPrematureStationaryEta(first.minutes, eta)) {
+      g.next[0] = {
+        ...first,
+        ...(eta.vehicle?.vehicleId != null
+          ? { vehicleId: String(eta.vehicle.vehicleId) }
+          : {}),
+        ...(eta.vehicle?.timestamp != null ? { lastUpdated: eta.vehicle.timestamp } : {}),
+      };
+      continue;
+    }
     const arrive = new Date(nowMs + eta.minutes * 60_000);
     // Israel clock-of-day; getHours() used the server zone (UTC on Render → "21:11" at 23:11).
     const departureSec = israelSecondsOfDay(arrive);
