@@ -339,11 +339,24 @@ export default function App() {
     // focusedLineKeys only apply while Line Detail is open — never after close.
     const focused = selectedLineId ? focusedLineKeys : [];
     const relevant = [...journeyLineKeys, ...focused];
-    // Setting off: favourites only when nothing else is in focus (plain map).
-    const favs = liveShowFavorites || relevant.length === 0 ? favoriteLineKeys : [];
+    // Setting off: favourites only on the plain map. A route, live trip or open line
+    // hides them even when it has no live-tracked line (e.g. a light-rail-only route).
+    const routeOnScreen =
+      tripActive || !!selectedLineId || (activeTab === "directions" && state.panel === "journeys" && !!activeJourney);
+    const favs = liveShowFavorites || !routeOnScreen ? favoriteLineKeys : [];
     const keys = [...favs, ...relevant];
     return [...new Set(keys.map((k) => k.trim()).filter(Boolean))];
-  }, [favoriteLineKeys, journeyLineKeys, focusedLineKeys, selectedLineId, liveShowFavorites]);
+  }, [
+    favoriteLineKeys,
+    journeyLineKeys,
+    focusedLineKeys,
+    selectedLineId,
+    liveShowFavorites,
+    tripActive,
+    activeTab,
+    state.panel,
+    activeJourney,
+  ]);
 
   // Prefetch whenever we have lines to track — markers appear as soon as any map shows.
   const showVehicles = liveBuses && preferredLineKeys.length > 0;
