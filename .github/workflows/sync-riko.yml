@@ -1,0 +1,72 @@
+# Keep feat/riko in step with main: every push to main is merged into feat/riko
+# and the Render service bettermoveit-riko is redeployed.
+#
+#   merge:  a clean merge (or fast-forward) is pushed to feat/riko. On a conflict
+#           nothing is pushed and the run fails; merge by hand.
+#   deploy: only the hook in secret RENDER_DEPLOY_HOOKS whose URL names riko's
+#           service id is called, so no other Render service is redeployed.
+#           (Render's own auto-deploy often doesn't fire for feat/riko.)
+#
+# Pushes made with the workflow token don't start other workflows, so this
+# doesn't trigger the nightly GTFS data build.
+name: Sync main into riko
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-riko
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      RIKO_BRANCH: feat/riko
+      RIKO_SERVICE_ID: srv-dc4q1n2jnfac73b8jjlg
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feat/riko
+          fetch-depth: 0
+          lfs: false
+
+      - name: Merge main into feat/riko
+        id: merge
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch origin main
+          before=$(git rev-parse HEAD)
+          if git merge-base --is-ancestor origin/main HEAD; then
+            echo "feat/riko already contains main; nothing to do"
+            echo "changed=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          if ! git merge --no-edit -m "Merge main into feat/riko (auto)" origin/main; then
+            echo "::error::main and feat/riko conflict; merge them by hand"
+            git diff --name-only --diff-filter=U
+            git merge --abort; exit 1
+          fi
+          git push origin "HEAD:$RIKO_BRANCH"
+          echo "feat/riko: $before -> $(git rev-parse HEAD)"
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+
+      - name: Redeploy bettermoveit-riko
+        if: steps.merge.outputs.changed == 'true'
+        env:
+          HOOKS: ${{ secrets.RENDER_DEPLOY_HOOKS }}
+        run: |
+          for url in $HOOKS; do
+            case "$url" in
+              *"$RIKO_SERVICE_ID"*)
+                curl -fsS -X POST "$url" >/dev/null && echo "riko deploy started" && exit 0
+                echo "riko deploy hook failed"; exit 1 ;;
+            esac
+          done
+          echo "::warning::no deploy hook for $RIKO_SERVICE_ID in RENDER_DEPLOY_HOOKS; riko not redeployed"
