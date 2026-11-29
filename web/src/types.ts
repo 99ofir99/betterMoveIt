@@ -331,6 +331,8 @@ export interface VehiclePosition {
   speed?: number;
   timestamp: number;
   stopCode?: string;
+  /** 'tram' for light rail (Tevel R1/R3); absent for buses. */
+  mode?: 'tram';
   /** Client-only: drawn faint because it is not the line of the trip step on screen. */
   faded?: boolean;
 }

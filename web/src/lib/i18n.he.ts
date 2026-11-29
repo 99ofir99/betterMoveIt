@@ -425,6 +425,8 @@ export const HE: Record<string, string> = {
   'Lines {lines} are not sending their location': 'קווים {lines} לא משדרים מיקום',
   '1 live bus on the map': 'אוטובוס חי אחד על המפה',
   '{n} live buses on the map': '{n} אוטובוסים חיים על המפה',
+  '1 live light rail train on the map': 'רכבת קלה אחת במיקום חי על המפה',
+  '{n} live light rail trains on the map': '{n} רכבות קלות במיקום חי על המפה',
   'Lines {lines}': 'קווים {lines}',
   'Turn off': 'כבה',
   // Stop sheet: route row + empty board

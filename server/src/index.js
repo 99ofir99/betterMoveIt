@@ -412,10 +412,13 @@ app.get('/api/vehicles', async (req, res) => {
     : null;
   const routeId = req.query.routeId ? String(req.query.routeId) : undefined;
   const result = await fetchActiveVehicles({ bbox, routeId });
-  // Light rail runs on its own timetable and isn't shown as Live location (R1 ≠ bus 1).
+  // Light rail (Tevel R1/R3) reports GPS too. Tag it so the client draws a compact
+  // tram marker and never matches it to a bus of the same number (R1 ≠ bus 1).
   res.json({
     ...result,
-    vehicles: (result.vehicles ?? []).filter((v) => !isLightRailOperator(v.operatorRef)),
+    vehicles: (result.vehicles ?? []).map((v) =>
+      isLightRailOperator(v.operatorRef) ? { ...v, mode: 'tram' } : v,
+    ),
   });
 });
 

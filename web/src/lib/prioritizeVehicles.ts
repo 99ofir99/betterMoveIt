@@ -37,13 +37,35 @@ type LiveRouteRef = Pick<RouteInfo, 'type' | 'typeName' | 'shortName' | 'display
   oppositeGtfsId?: string;
 };
 
+/** Tel Aviv light rail (Tevel) agency — the only tram that reports GPS today. */
+const TEVEL_AGENCY_ID = '22';
+
 /**
- * Only buses report Live location. Light rail (R1/R2/R3, Jerusalem tram) and
- * trains share line numbers with buses ("R1" is GTFS short name "1"), so
- * tracking them would paint unrelated bus 1 vehicles on the map.
+ * Buses and Tel Aviv light rail (Tevel R1/R3) report Live location. Light rail
+ * shares numbers with buses ("R1" is GTFS short name "1", like Dan bus 1), so a
+ * tram is only tracked by its exact GTFS route_id (== SIRI LineRef), never by
+ * name. Jerusalem's tram and trains send no live positions.
  */
-export function isLiveTrackableRoute(route: Pick<RouteInfo, 'type' | 'typeName'>): boolean {
-  return modeFamilyForRoute(route) === 'bus';
+export function isLiveTrackableRoute(route: LiveTrackRef): boolean {
+  const family = modeFamilyForRoute(route);
+  if (family === 'bus') return true;
+  if (family !== 'tram' || !(route.gtfsId ?? '').trim()) return false;
+  const agency = (route.agencyId ?? '').trim();
+  return agency ? agency === TEVEL_AGENCY_ID : /^R\d/i.test(route.displayName ?? '');
+}
+
+type LiveTrackRef = Pick<RouteInfo, 'type' | 'typeName'> &
+  Partial<Pick<RouteInfo, 'gtfsId' | 'agencyId' | 'displayName'>>;
+
+/** True for light-rail vehicles (server tags them `mode: 'tram'`). */
+export function isTramVehicle(v: Pick<VehiclePosition, 'mode'>): boolean {
+  return v.mode === 'tram';
+}
+
+/** Map label for a vehicle: "R1" for Tevel trams, the line number for buses. */
+export function vehicleLabel(v: Pick<VehiclePosition, 'mode' | 'lineName' | 'routeId'>): string {
+  const name = v.lineName || v.routeId || '';
+  return isTramVehicle(v) && /^\d+$/.test(name) ? `R${name}` : name;
 }
 
 /**
@@ -59,7 +81,9 @@ function idKey(gtfsId: string, name: string): string {
 export function liveKeysForRoute(route: LiveRouteRef): string[] {
   if (!isLiveTrackableRoute(route)) return [];
   const gtfsId = (route.gtfsId ?? '').trim();
-  const name = (route.shortName || route.displayName || '').trim();
+  const bus = modeFamilyForRoute(route) === 'bus';
+  // Label suffix is display-only: trams read "R1", not "1".
+  const name = ((bus ? route.shortName || route.displayName : route.displayName || route.shortName) || '').trim();
   if (gtfsId) {
     // Label suffix is display-only (liveKeyLabel); matching uses the id part.
     const keys = [idKey(gtfsId, name)];
@@ -67,7 +91,8 @@ export function liveKeysForRoute(route: LiveRouteRef): string[] {
     if (opposite && opposite !== gtfsId) keys.push(idKey(opposite, name));
     return keys;
   }
-  if (!name) return [];
+  // Without a route_id a tram would match bus numbers ("1" = R1 = Dan 1).
+  if (!name || !bus) return [];
   const agency = (route.agencyId ?? '').trim();
   return [agency ? `${agency}${SCOPE_SEP}${name}` : name];
 }
@@ -135,7 +160,7 @@ export function lineKeysFromFavoriteLines(favorites: Iterable<FavoriteLine>): st
   for (const fav of favorites) {
     keys.push(...liveKeysForRoute(fav.line));
     // Old favourites saved display names like "184 Dan" without an agency id.
-    if (!fav.line.gtfsId && !fav.line.agencyId && isLiveTrackableRoute(fav.line) && fav.line.displayName) {
+    if (!fav.line.gtfsId && !fav.line.agencyId && modeFamilyForRoute(fav.line) === 'bus' && fav.line.displayName) {
       keys.push(fav.line.displayName);
     }
   }
@@ -179,6 +204,8 @@ export function vehicleMatchesPreferred(
   }
 
   // Legacy name / operator keys (no gtfsId on the favourite or journey leg).
+  // Trams match by route_id only: their "1" is R1, not bus 1.
+  if (isTramVehicle(vehicle)) return false;
   const line = vehicle.lineName ? normalizeLineKey(vehicle.lineName) : '';
   if (!line) return false;
   const op = vehicle.operatorRef ? normalizeLineKey(vehicle.operatorRef) : '';
