@@ -8,6 +8,7 @@ import type { TripPhase, NextAction } from '../components/trip/types';
 import { formatClock12h } from './format';
 import { t } from './i18n';
 import { dayOffsetOf } from './journeyStale';
+import { gpsStopCursor, onRouteFix } from './onboardDetect';
 
 /** Geofence radius used to decide "user has reached a point". */
 export const GEOFENCE_M = 55;
@@ -107,12 +108,17 @@ function legEndPoint(leg: Journey['legs'][number]): LatLon | null {
  * GPS-based proximity takes over when available, using GEOFENCE_M.
  *
  * Never moves legIndex backwards — callers should persist and pass current index.
+ *
+ * `boardedLeg`: transit leg GPS has confirmed the rider is riding (see
+ * onboardDetect.ts). It jumps straight to that leg as onboard, ignoring the
+ * timetable — the rider may be on an earlier/later bus than planned.
  */
 export function resolveActiveLeg(
   journey: Journey,
   currentLegIndex: number,
   pos: LatLon | null,
-  nowSec: number
+  nowSec: number,
+  boardedLeg: number | null = null
 ): { legIndex: number; phase: TripPhase } {
   const { legs } = journey;
   if (legs.length === 0) return { legIndex: 0, phase: 'done' };
@@ -120,9 +126,19 @@ export function resolveActiveLeg(
   const now = journeyRelativeNow(journey, nowSec);
   const times = computeLegTimes(journey);
   let legIdx = Math.min(Math.max(0, currentLegIndex), legs.length - 1);
+  const boarded =
+    boardedLeg != null && boardedLeg >= legIdx && legs[boardedLeg]?.mode === 'transit'
+      ? boardedLeg
+      : null;
+  if (boarded != null) legIdx = boarded;
 
   // ── 1. Schedule-based advancement ──────────────────────────────────────────
-  while (legIdx < legs.length - 1 && now > times[legIdx].endSec + 90) {
+  // A GPS-confirmed ride follows the bus, not the timetable (unless GPS is gone).
+  while (
+    legIdx < legs.length - 1 &&
+    !(legIdx === boarded && pos) &&
+    now > times[legIdx].endSec + 90
+  ) {
     legIdx++;
   }
 
@@ -142,7 +158,7 @@ export function resolveActiveLeg(
   if (legIdx === legs.length - 1) {
     const ep = legEndPoint(legs[legIdx]);
     const arrivedByGps = pos && ep ? haversine(pos, ep) < GEOFENCE_M : false;
-    const arrivedBySchedule = now > times[legIdx].endSec + 120;
+    const arrivedBySchedule = now > times[legIdx].endSec + 120 && !(legIdx === boarded && pos);
     if (arrivedByGps || arrivedBySchedule) {
       return { legIndex: legIdx, phase: 'done' };
     }
@@ -158,7 +174,8 @@ export function resolveActiveLeg(
   // ── 5. Transit phases ───────────────────────────────────────────────────────
   const transitLeg = leg as TransitLeg;
 
-  if (now < transitLeg.departure - 30) {
+  const isBoarded = legIdx === boarded;
+  if (!isBoarded && now < transitLeg.departure - 30) {
     return { legIndex: legIdx, phase: 'waiting' };
   }
 
@@ -167,8 +184,13 @@ export function resolveActiveLeg(
     ? haversine(pos, { lat: transitLeg.to.lat, lon: transitLeg.to.lon })
     : Infinity;
   const timeToAlight = transitLeg.arrival - now;
+  const stopsLeft =
+    isBoarded && pos ? countStopsToAlight(transitLeg, now, 0, pos) : Infinity;
+  const nearAlight = isBoarded && pos
+    ? stopsLeft <= 1
+    : timeToAlight < 120;
 
-  if (distToAlight < GEOFENCE_M * 3 || timeToAlight < 120) {
+  if (distToAlight < GEOFENCE_M * 3 || nearAlight) {
     return { legIndex: legIdx, phase: 'alight' };
   }
 
@@ -195,6 +217,11 @@ export function computeLegProgress(
   const { startSec, endSec } = times[legIndex];
   const duration = endSec - startSec;
   if (duration <= 0) return 0;
+
+  if (pos && leg.mode === 'transit') {
+    const fix = onRouteFix(journey, legIndex, pos);
+    if (fix) return fix.fraction;
+  }
 
   if (pos) {
     const polyline = leg.geometry ?? [];
@@ -240,6 +267,9 @@ export function resolveStopCursor(
   }
 
   if (pos) {
+    // On the line: where the bus is between stops, regardless of timetable.
+    const onLine = gpsStopCursor(leg, pos);
+    if (onLine != null) return onLine;
     let bestIdx = 0;
     let bestDist = Infinity;
     for (let i = 0; i < stops.length; i++) {
@@ -289,7 +319,8 @@ export function buildNextAction(
   phase: TripPhase,
   nowSec: number,
   progress = 0,
-  pos: LatLon | null = null
+  pos: LatLon | null = null,
+  boarded = false
 ): NextAction {
   const { legs } = journey;
   const now = journeyRelativeNow(journey, nowSec);
@@ -343,7 +374,11 @@ export function buildNextAction(
   if (phase === 'onboard' || phase === 'alight') {
     const transitLeg = leg as TransitLeg;
     const stopsToAlight = countStopsToAlight(transitLeg, now, progress, pos);
-    const countdownSec = Math.max(0, transitLeg.arrival - now);
+    // Riding a GPS-detected bus (maybe not the planned one): time left from
+    // where it is on the route, not from the planned trip's timetable.
+    const countdownSec = boarded
+      ? Math.max(0, Math.round(transitLeg.durationSec * (1 - Math.min(1, Math.max(0, progress)))))
+      : Math.max(0, transitLeg.arrival - now);
     // Moovit: strip says "Ride N stops to"; body title is the alight stop name.
     const rideLabel =
       stopsToAlight <= 0
@@ -410,7 +445,8 @@ export function buildPipContent(
   phase: TripPhase,
   nowSec: number,
   progress = 0,
-  pos: LatLon | null = null
+  pos: LatLon | null = null,
+  boarded = false
 ): PipContent {
   const now = journeyRelativeNow(journey, nowSec);
   const arriveClock = formatClock12h(journey.arrivalSeconds);
@@ -454,7 +490,9 @@ export function buildPipContent(
   // onboard / alight
   const transit = leg as TransitLeg;
   const stops = countStopsToAlight(transit, now, progress, pos);
-  const rideSec = Math.max(0, transit.arrival - now);
+  const rideSec = boarded
+    ? Math.max(0, Math.round(transit.durationSec * (1 - Math.min(1, Math.max(0, progress)))))
+    : Math.max(0, transit.arrival - now);
   const title =
     stops <= 0
       ? t('Get off now')

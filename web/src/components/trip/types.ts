@@ -45,6 +45,8 @@ export interface ActiveTripState {
    * Used by the wait card to lead with all acceptable lines.
    */
   transitAlternatives?: RouteInfo[][];
+  /** Transit leg GPS confirmed the rider is already riding, else null. */
+  boarded?: number | null;
 }
 
 // ── TripProgressSheet (Live Directions) ──────────────────────────────────────

@@ -172,7 +172,8 @@ export function ActiveTripPip({ state, onExpand, onClose }: ActiveTripPipProps) 
     state.phase,
     nowSec,
     state.progress,
-    state.position
+    state.position,
+    state.boarded === state.legIndex
   );
 
   const className = [

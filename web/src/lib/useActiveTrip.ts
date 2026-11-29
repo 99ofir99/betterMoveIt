@@ -14,6 +14,13 @@ import { findCorridorMember, journeyHasCorridorRoute } from './corridorLine';
 import { useWakeLock } from './useWakeLock';
 import { resolveActiveLeg, computeLegProgress, buildNextAction } from './tripGuidance';
 import {
+  confirmsOnboard,
+  findOnRouteLeg,
+  onRouteFix,
+  pushSample,
+  type OnRouteSample,
+} from './onboardDetect';
+import {
   clearTripSession,
   loadTripSession,
   saveTripSession,
@@ -116,6 +123,49 @@ export function useActiveTrip(
   const journeyRef = useRef<Journey | null>(journey);
   journeyRef.current = journey;
 
+  // Transit leg GPS says the rider is already on (pressed Start mid-ride, or
+  // caught another bus of the line). Kept in a ref so the tick reads it fresh.
+  const [boardedLeg, setBoardedLeg] = useState<number | null>(null);
+  const boardedRef = useRef<number | null>(null);
+  const samplesRef = useRef<OnRouteSample[]>([]);
+  const offRouteTicksRef = useRef(0);
+
+  /** Update the boarded leg from the latest GPS fix; returns the current value. */
+  const detectBoarded = useCallback((j: Journey, fromLeg: number, pos: LatLon | null): number | null => {
+    let boarded = boardedRef.current;
+    if (boarded != null && boarded < fromLeg) boarded = null; // that ride is over
+    if (boarded != null && pos) {
+      // Off the line for ~30 s (got off without passing the stop's geofence,
+      // or a bad first fix): hand back to the timetable.
+      offRouteTicksRef.current = onRouteFix(j, boarded, pos) ? 0 : offRouteTicksRef.current + 1;
+      if (offRouteTicksRef.current >= 30) {
+        boarded = null;
+        offRouteTicksRef.current = 0;
+      }
+    }
+    if (pos) {
+      const fix = findOnRouteLeg(j, Math.max(fromLeg, boarded != null ? boarded + 1 : fromLeg), pos);
+      if (fix) {
+        const nowMs = Date.now();
+        if (confirmsOnboard(j, fromLeg, fix, pos, samplesRef.current, nowMs)) {
+          boarded = fix.legIndex;
+          samplesRef.current = [];
+        } else {
+          samplesRef.current = pushSample(samplesRef.current, {
+            legIndex: fix.legIndex,
+            alongM: fix.alongM,
+            at: nowMs,
+          });
+        }
+      }
+    }
+    if (boarded !== boardedRef.current) {
+      boardedRef.current = boarded;
+      setBoardedLeg(boarded);
+    }
+    return boarded;
+  }, []);
+
   // 1-second tick: update phase, progress, and next action.
   useEffect(() => {
     if (!journey) return;
@@ -125,23 +175,27 @@ export function useActiveTrip(
       if (!j) return;
       const nowSec = nowInSeconds();
       const pos = locationRef.current;
+      const boarded = detectBoarded(j, legIndexRef.current, pos);
       const { legIndex: newLegIdx, phase: newPhase } = resolveActiveLeg(
         j,
         legIndexRef.current,
         pos,
-        nowSec
+        nowSec,
+        boarded
       );
       setLegIndex(newLegIdx);
       setPhase(newPhase);
       const prog = computeLegProgress(j, newLegIdx, pos, nowSec);
       setProgress(prog);
-      setNextAction(buildNextAction(j, newLegIdx, newPhase, nowSec, prog, pos));
+      setNextAction(
+        buildNextAction(j, newLegIdx, newPhase, nowSec, prog, pos, boarded === newLegIdx)
+      );
     };
 
     tick(); // immediate first tick
     const id = setInterval(tick, 1000);
     return () => clearInterval(id);
-  }, [journey]); // restart only when a new journey starts or trip ends
+  }, [journey, detectBoarded]); // restart only when a new journey starts or trip ends
 
   const persist = useCallback(
     (
@@ -174,7 +228,10 @@ export function useActiveTrip(
   ) => {
     const nowSec = nowInSeconds();
     const pos = locationRef.current;
-    const { legIndex: startLeg, phase: startPhase } = resolveActiveLeg(j, 0, pos, nowSec);
+    boardedRef.current = null;
+    samplesRef.current = [];
+    const boarded = detectBoarded(j, 0, pos);
+    const { legIndex: startLeg, phase: startPhase } = resolveActiveLeg(j, 0, pos, nowSec, boarded);
     const prog = computeLegProgress(j, startLeg, pos, nowSec);
     const memberList = members && members.length > 0 ? members : [j];
     startedAtRef.current = Date.now();
@@ -182,12 +239,12 @@ export function useActiveTrip(
     setLegIndex(startLeg);
     setPhase(startPhase);
     setProgress(prog);
-    setNextAction(buildNextAction(j, startLeg, startPhase, nowSec, prog, pos));
+    setNextAction(buildNextAction(j, startLeg, startPhase, nowSec, prog, pos, boarded === startLeg));
     setTransitAlternatives(alts);
     setCorridorMembers(memberList);
     setMinimizedState(false);
     persist(j, alts, memberList, false, alertsEnabled);
-  }, [alertsEnabled, persist]);
+  }, [alertsEnabled, detectBoarded, persist]);
 
   const selectCorridorLine = useCallback((transitOrdinal: number, route: RouteInfo) => {
     const current = journeyRef.current;
@@ -206,6 +263,9 @@ export function useActiveTrip(
     setJourney(null);
     setPhase('idle');
     setLegIndex(0);
+    boardedRef.current = null;
+    samplesRef.current = [];
+    setBoardedLeg(null);
     setProgress(0);
     setNextAction({ title: t('Locating…'), subtitle: '' });
     setTransitAlternatives(undefined);
@@ -248,6 +308,7 @@ export function useActiveTrip(
           position: userLocation,
           alertsEnabled,
           transitAlternatives,
+          boarded: boardedLeg,
         }
       : null;
 
