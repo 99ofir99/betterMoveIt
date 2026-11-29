@@ -58,6 +58,7 @@ import { ClockIcon } from "./components/icons";
 import { useServiceAlerts } from "./lib/useServiceAlerts";
 import { useVehicles } from "./lib/useVehicles";
 import { useLegShapes } from "./lib/useLegShapes";
+import { hideRiddenVehicle } from "./lib/hideRiddenVehicle";
 import { snapVehiclesToTracks, type VehicleTrack } from "./lib/snapVehicles";
 import { useActiveTrip } from "./lib/useActiveTrip";
 import type { Journey, LatLon, Line, Place, Stop, TabName, VehiclePosition, VehicleRouteResponse } from "./types";
@@ -408,6 +409,8 @@ export default function App() {
     return keys.length ? keys : null;
   }, [tripLive, liveShowFavorites, activeTrip?.journey, activeTrip?.legIndex, activeTrip?.transitAlternatives, tripFocusLegIndex]);
   const tripPhase = activeTrip?.phase;
+  const tripJourney = activeTrip?.journey;
+  const tripAlternatives = activeTrip?.transitAlternatives;
   const lineBoardStop = lineContext?.stop;
   const vehicles = useMemo(() => {
     const tracks: VehicleTrack[] = legShapes.map((s) => {
@@ -426,9 +429,20 @@ export default function App() {
         boardAt: lineBoardStop ? { lat: lineBoardStop.lat, lon: lineBoardStop.lon } : undefined,
       });
     }
-    const snapped = snapVehiclesToTracks(shownVehicles, tracks, [...favoriteLineKeys, ...focusedLineKeys], {
+    let snapped = snapVehiclesToTracks(shownVehicles, tracks, [...favoriteLineKeys, ...focusedLineKeys], {
       approachingOnly: liveApproachingOnly,
     });
+    // Riding: the rider's own dot is the bus; its lagging marker would sit behind them.
+    if (tripActive && tripJourney && (tripPhase === "onboard" || tripPhase === "alight")) {
+      const riddenKeys = toPreferredKeySet(
+        lineKeysForNextLiveLeg(tripJourney, tripLegIndex, tripAlternatives),
+      );
+      if (riddenKeys.size > 0) {
+        snapped = hideRiddenVehicle(snapped, state.userLocation ?? null, (v) =>
+          vehicleMatchesPreferred(v, riddenKeys),
+        );
+      }
+    }
     if (!tripStepKeys) return snapped;
     // Wait / ride step on screen: only that line stands out, the rest fade.
     const stepSet = toPreferredKeySet(tripStepKeys);
@@ -446,6 +460,9 @@ export default function App() {
     tripPhase,
     lineBoardStop,
     liveApproachingOnly,
+    tripJourney,
+    tripAlternatives,
+    state.userLocation,
   ]);
   const vehiclesCountRef = useRef(0);
   vehiclesCountRef.current = vehicles.length;
