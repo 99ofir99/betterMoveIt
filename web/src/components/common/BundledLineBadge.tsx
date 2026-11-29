@@ -27,13 +27,16 @@ export function BundledLineBadge({ routes, className }: BundledLineBadgeProps) {
 
   const label = formatBundledLineLabel(routes);
   const primary = routes[0]!;
+  // Same-operator corridors share a strip; mixed corridors use the primary
+  // line's company colour (never fall back to generic teal).
+  const accent = sharedOperatorColor(routes) ?? operatorColor(primary);
 
   return (
     <RouteBadge
       label={label}
       typeName={primary.typeName}
       color={primary.color}
-      accentColor={sharedOperatorColor(routes)}
+      accentColor={accent}
       className={['route-badge--bundled', className].filter(Boolean).join(' ')}
       title={label}
       ariaLabel={t('Lines {line}', { line: label })}

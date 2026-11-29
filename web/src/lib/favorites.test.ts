@@ -67,4 +67,20 @@ describe('ensureFavoriteLineGtfsIds', () => {
     expect(changed).toBe(false);
     expect(loadFavorites().lines[0].line.gtfsId).toBeUndefined();
   });
+
+  it('backfills missing agencyId even when gtfsId is already saved', async () => {
+    const fav: FavoriteLine = {
+      id: '10',
+      line: bus({ id: '10', index: 10, shortName: '19', gtfsId: '12345' }),
+    };
+    saveFavorites({ places: [], stops: [], lines: [fav] });
+
+    const changed = await ensureFavoriteLineGtfsIds(async () =>
+      bus({ id: '10', index: 10, shortName: '19', agencyId: '5', agency: 'דן', gtfsId: '12345' }),
+    );
+
+    expect(changed).toBe(true);
+    expect(loadFavorites().lines[0].line.agencyId).toBe('5');
+    expect(loadFavorites().lines[0].line.agency).toBe('דן');
+  });
 });

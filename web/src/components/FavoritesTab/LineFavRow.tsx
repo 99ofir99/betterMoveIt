@@ -12,9 +12,13 @@ import { operatorColor } from '../../lib/operatorColor';
 
 function favLineMode(line: LineRowProps['item']['line']): 'bus' | 'rail' | 'tram' {
   if (isLightRailRoute(line)) return 'tram';
-  const t = line.typeName.toLowerCase();
-  if (t === 'bus' || t === 'trolleybus' || line.type === 3) return 'bus';
-  return 'rail';
+  const tn = (line.typeName || '').toLowerCase();
+  // Incomplete favourites often lack typeName — default bus so the strip uses
+  // operatorColor instead of the rail orange class.
+  if (tn === 'rail' || line.type === 2 || (line.type != null && line.type >= 100 && line.type < 200)) {
+    return 'rail';
+  }
+  return 'bus';
 }
 
 export function LineFavRow({ item, onOpen, onRemove }: LineRowProps) {

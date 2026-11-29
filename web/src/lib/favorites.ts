@@ -111,9 +111,11 @@ export function isFavoriteLine(lineId: string): boolean {
 }
 
 /**
- * Fill missing gtfsId / agencyId on saved favourite lines (needed so Live
- * location can tell two "19"s apart). `fetchLine` should return the current
- * Line for that route index; returns true when localStorage was updated.
+ * Fill missing gtfsId / agencyId / agency on saved favourite lines.
+ * gtfsId is needed so Live location can tell two "19"s apart; agencyId drives
+ * the Moovit company strip colour on Favourites / Lines badges.
+ * `fetchLine` should return the current Line for that route index; returns true
+ * when localStorage was updated.
  */
 export async function ensureFavoriteLineGtfsIds(
   fetchLine: (index: number) => Promise<Line | null | undefined>,
@@ -121,23 +123,38 @@ export async function ensureFavoriteLineGtfsIds(
   const state = loadFavorites();
   let changed = false;
   for (const fav of state.lines) {
-    if (fav.line.gtfsId || fav.line.index == null) continue;
+    if (fav.line.index == null) continue;
+    const needsGtfs = !fav.line.gtfsId;
+    const needsAgency = !fav.line.agencyId || !fav.line.agency;
+    if (!needsGtfs && !needsAgency) continue;
     try {
       const line = await fetchLine(fav.line.index);
-      if (!line?.gtfsId) continue;
+      if (!line) continue;
       // Route index drifts across GTFS rebuilds — refuse a mismatched corridor
       // so Live location does not track a random bus (e.g. 82) under an old favourite.
       const wantName = (fav.line.shortName || '').trim();
       const gotName = (line.shortName || '').trim();
       if (wantName && gotName && wantName !== gotName) continue;
       if (fav.line.agencyId && line.agencyId && fav.line.agencyId !== line.agencyId) continue;
-      fav.line = {
+      if (needsGtfs && !line.gtfsId) continue;
+      const next = {
         ...fav.line,
-        gtfsId: line.gtfsId,
+        gtfsId: line.gtfsId ?? fav.line.gtfsId,
         oppositeGtfsId: line.oppositeGtfsId ?? fav.line.oppositeGtfsId,
-        agencyId: line.agencyId ?? fav.line.agencyId,
-        agency: line.agency ?? fav.line.agency,
+        agencyId: fav.line.agencyId || line.agencyId,
+        agency: fav.line.agency || line.agency,
+        type: fav.line.type || line.type,
+        typeName: fav.line.typeName || line.typeName,
       };
+      const patched =
+        next.gtfsId !== fav.line.gtfsId ||
+        next.oppositeGtfsId !== fav.line.oppositeGtfsId ||
+        next.agencyId !== fav.line.agencyId ||
+        next.agency !== fav.line.agency ||
+        next.type !== fav.line.type ||
+        next.typeName !== fav.line.typeName;
+      if (!patched) continue;
+      fav.line = next;
       changed = true;
     } catch {
       /* keep legacy key until the next launch */
