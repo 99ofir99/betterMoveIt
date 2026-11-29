@@ -1,23 +1,16 @@
 /**
  * Map colour for each ride of a journey.
  *
- * A bus ride is drawn in its operator's colour (lib/operatorColor), so the map
+ * A bus ride is drawn in its operator's colour (lib/lineColor), so the map
  * matches the badge strip. When two rides would get the same colour (e.g. two
  * Metropoline buses with a transfer), the later one gets a clearly lighter or
  * darker shade of it, so each line can be told apart on the map.
  */
 
-import { routeColor } from './format';
-import { operatorColor } from './operatorColor';
+import { lineDisplayColor } from './lineColor';
 import type { Journey } from '../types';
 
-/** Default bus colour (Moovit teal) when the operator is unknown. */
-export const DEFAULT_BUS_LINE = '#4db6ac';
-
-function isBusType(typeName: string | undefined): boolean {
-  const tn = (typeName || '').toLowerCase();
-  return tn === 'bus' || tn === '' || tn === 'trolleybus';
-}
+export { DEFAULT_BUS_LINE } from './lineColor';
 
 function parseHex(hex: string): [number, number, number] | null {
   const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
@@ -49,9 +42,7 @@ export function journeyLegColors(legs: Journey['legs']): Array<string | undefine
   const used = new Set<string>();
   return legs.map((leg) => {
     if (leg.mode !== 'transit') return undefined;
-    const base = isBusType(leg.route.typeName)
-      ? operatorColor(leg.route) ?? DEFAULT_BUS_LINE
-      : routeColor(leg.route.color, leg.route.typeName);
+    const base = lineDisplayColor(leg.route);
     let color = base;
     for (let i = 0; used.has(color.toLowerCase()) && i < REPEAT_SHADES.length; i++) {
       color = shade(base, REPEAT_SHADES[i]!);

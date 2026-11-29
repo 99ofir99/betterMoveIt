@@ -14,7 +14,8 @@ import {
   resolveConfidence,
   resolveSource,
 } from '../../lib/arrivalAccuracy';
-import { formatClock12h, routeColor, secondsSinceLocalMidnight } from '../../lib/format';
+import { formatClock12h, secondsSinceLocalMidnight } from '../../lib/format';
+import { lineDisplayColor } from '../../lib/lineColor';
 import { railTrainNumber } from '../../lib/railLabel';
 import { ArrivalEta } from '../shared/ArrivalEta';
 import { t } from '../../lib/i18n';
@@ -44,7 +45,7 @@ export function VehicleStopPopup({
     return { next: mine ?? all[0] ?? null, thisBus: Boolean(mine) };
   }, [board, route.lineId, route.line.shortName, route.headsign, vehicleId]);
 
-  const bg = routeColor(route.line.color, route.line.typeName);
+  const bg = lineDisplayColor(route.line);
   const next = pick.next;
   const confidence = resolveConfidence(next);
   const live = isLiveConfidence(confidence);

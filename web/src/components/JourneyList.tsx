@@ -10,8 +10,8 @@ import {
   formatDurationMins,
   formatLeaveEntries,
   minutesUntilDepart,
-  routeColor,
 } from '../lib/format';
+import { lineDisplayColor } from '../lib/lineColor';
 import {
   leaveEtasFromBoard,
   PLANNED_TRIP_SLACK_MIN,
@@ -343,7 +343,7 @@ export function JourneyDetail({
                 <span
                   className="leg__rail"
                   aria-hidden="true"
-                  style={{ background: routeColor(leg.route.color, leg.route.typeName) }}
+                  style={{ background: lineDisplayColor(leg.route) }}
                 />
                 <div className="leg__body">
                   <div className="leg__line">

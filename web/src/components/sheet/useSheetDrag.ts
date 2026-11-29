@@ -114,9 +114,16 @@ function snapFromRelease(
 }
 
 function isInteractiveTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof Element)) return false;
+  // Clicking button label text can yield a Text node as target.
+  const el =
+    target instanceof Element
+      ? target
+      : target instanceof Node
+        ? target.parentElement
+        : null;
+  if (!el) return false;
   return Boolean(
-    target.closest(
+    el.closest(
       'button, a, input, select, textarea, summary, [role="button"], [contenteditable="true"]'
     )
   );
@@ -336,6 +343,10 @@ export function useSheetDrag(options: UseSheetDragOptions = {}): {
       const el = nodeRef.current;
       if (!el) return;
 
+      // Buttons inside [data-sheet-drag] (e.g. Switch) must win over grabber
+      // capture — otherwise the first tap starts a micro-drag and never clicks.
+      if (isInteractiveTarget(e.target)) return;
+
       const target = e.target as Element | null;
       const fromGrabber = Boolean(
         target?.closest(
@@ -343,7 +354,6 @@ export function useSheetDrag(options: UseSheetDragOptions = {}): {
         )
       );
 
-      if (!fromGrabber && isInteractiveTarget(e.target)) return;
       // Body gestures belong to the list's own scroll (Directions sheet).
       if (grabberOnly && !fromGrabber) return;
 

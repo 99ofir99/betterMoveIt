@@ -7,7 +7,8 @@ import {
   resolveSource,
 } from '../../lib/arrivalAccuracy';
 import { ArrivalEta } from '../shared/ArrivalEta';
-import { contrastText, routeColor } from '../../lib/format';
+import { contrastText } from '../../lib/format';
+import { lineDisplayColor } from '../../lib/lineColor';
 import { railTrainNumber, transitDestinationLabel } from '../../lib/railLabel';
 import type { NearbyStopRowProps } from './types';
 import { t } from '../../lib/i18n';
@@ -45,7 +46,7 @@ export function NearbyStopRow({ stop, onPress, showDivider = true }: NearbyStopR
       {deps.length > 0 && (
         <ul className="nearby-board__deps">
           {deps.slice(0, 4).map((dep, i) => {
-            const bg = routeColor(dep.route.color, dep.route.typeName);
+            const bg = lineDisplayColor(dep.route);
             const next = dep.next[0];
             const eta = next?.minutes;
             const confidence = resolveConfidence(next);

@@ -9,6 +9,7 @@ import { formatClock12h } from './format';
 import { t } from './i18n';
 import { dayOffsetOf } from './journeyStale';
 import { gpsStopCursor, onRouteFix } from './onboardDetect';
+import { lineDisplayColor } from './lineColor';
 
 /** Geofence radius used to decide "user has reached a point". */
 export const GEOFENCE_M = 55;
@@ -365,7 +366,7 @@ export function buildNextAction(
       title: t('Wait for {line}', { line: transitLeg.route.displayName }),
       subtitle: `→ ${transitLeg.headsign}`,
       countdownSec: Math.max(0, transitLeg.departure - now),
-      routeColor: transitLeg.route.color,
+      routeColor: lineDisplayColor(transitLeg.route),
       routeLabel: transitLeg.route.displayName,
       typeName: transitLeg.route.typeName,
     };
@@ -391,7 +392,7 @@ export function buildNextAction(
       subtitle: rideLabel,
       countdownSec,
       stopsToAlight,
-      routeColor: transitLeg.route.color,
+      routeColor: lineDisplayColor(transitLeg.route),
       routeLabel: transitLeg.route.displayName,
       typeName: transitLeg.route.typeName,
     };
@@ -482,7 +483,7 @@ export function buildPipContent(
       kind: 'wait',
       title: t('Wait for {line}', { line: transit.route.displayName }),
       detail: formatArriveRelative(waitSec),
-      routeColor: transit.route.color,
+      routeColor: lineDisplayColor(transit.route),
       ...footer,
     };
   }
@@ -503,7 +504,7 @@ export function buildPipContent(
     kind: 'ride',
     title,
     detail: formatArriveRelative(rideSec),
-    routeColor: transit.route.color,
+    routeColor: lineDisplayColor(transit.route),
     ...footer,
   };
 }

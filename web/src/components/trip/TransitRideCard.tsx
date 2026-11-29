@@ -74,8 +74,10 @@ export function TransitRideCard({
       </div>
 
       <div className="ld-ride__body">
-        <div className="ld-ride__chrome" data-sheet-drag>
-          <div className="ld-ride__hero">
+        {/* Drag chrome only on the hero — Switch must not sit under data-sheet-drag
+            / touch-action:none or the first tap becomes a micro-drag. */}
+        <div className="ld-ride__chrome">
+          <div className="ld-ride__hero" data-sheet-drag>
             <div className="ld-ride__hero-main">
               <div className="ld-ride__stop-name">{heroName}</div>
               {heroStopId && <div className="ld-ride__stop-id">{t("ID")} {heroStopId}</div>}
@@ -83,7 +85,7 @@ export function TransitRideCard({
           </div>
 
           {changeClickable && isOnboard && (
-            <p className="ld-ride__hint">
+            <p className="ld-ride__hint" data-sheet-drag>
               {t("To make sure you receive the correct get-off alerts, choose the line you're on.")}
             </p>
           )}

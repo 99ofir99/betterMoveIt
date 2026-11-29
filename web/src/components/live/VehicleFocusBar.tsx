@@ -4,7 +4,8 @@
  */
 
 import type { VehicleRouteResponse } from '../../types';
-import { contrastText, routeColor } from '../../lib/format';
+import { contrastText } from '../../lib/format';
+import { lineDisplayColor } from '../../lib/lineColor';
 import { railTrainNumber } from '../../lib/railLabel';
 import { t } from '../../lib/i18n';
 
@@ -25,7 +26,7 @@ export function VehicleFocusBar({
       </div>
     );
   }
-  const bg = routeColor(route.line.color, route.line.typeName);
+  const bg = lineDisplayColor(route.line);
   const label = railTrainNumber(route.line, route.headsign);
   return (
     <div className="vfocus-bar" role="status">

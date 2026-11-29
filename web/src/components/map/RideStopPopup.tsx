@@ -9,7 +9,8 @@ import type { TransitLeg } from '../../types';
 import { useTransitLegEta } from '../directions/useTransitLegEta';
 import { stopArrivalEta, type RideStop } from '../../lib/stopArrivalEta';
 import { accuracyCaption, confidenceClass, formatEtaLabel } from '../../lib/arrivalAccuracy';
-import { formatClock12h, routeColor } from '../../lib/format';
+import { formatClock12h } from '../../lib/format';
+import { lineDisplayColor } from '../../lib/lineColor';
 import { railTrainNumber } from '../../lib/railLabel';
 import { ArrivalEta } from '../shared/ArrivalEta';
 import { t } from '../../lib/i18n';
@@ -35,7 +36,7 @@ export function RideStopPopup({
   }, []);
   const eta = stopArrivalEta(leg, stop.arrival, boarding);
   const clock = formatClock12h(eta.clockSec % 86400);
-  const bg = routeColor(leg.route.color, leg.route.typeName);
+  const bg = lineDisplayColor(leg.route);
   const tag: StopPopupTag = eta.passed
     ? 'passed'
     : stop.kind === 'board'

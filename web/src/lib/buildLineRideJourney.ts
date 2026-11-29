@@ -11,6 +11,7 @@ import type {
   TransitLeg,
 } from '../types';
 import { secondsSinceLocalMidnight } from './format';
+import { lineDisplayColor } from './lineColor';
 
 const SEC_PER_STOP = 90;
 
@@ -125,7 +126,7 @@ export function buildLineRideJourney(input: LineRideInput): Journey | null {
     walkSec: 0,
     transitSec: durationSec,
     routes: [line.displayName || line.shortName],
-    primaryRouteColor: line.color ?? null,
+    primaryRouteColor: lineDisplayColor(line),
     kind: 'best',
   };
 }
