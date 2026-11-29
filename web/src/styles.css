@@ -4832,6 +4832,49 @@ select {
   opacity: 0.4;
 }
 
+/* Light rail (Tevel R1/R3): a narrow red chip, no bus glyph, smaller puck. */
+.live-bus.live-bus--tram:not(.is-acc-none):not(.is-acc-off_route) {
+  --bus-fill: #e53935;
+}
+.live-bus--tram .live-bus__body {
+  bottom: 10px;
+  gap: 0;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 5px;
+  border-width: 1.5px;
+  font-size: 10px;
+  letter-spacing: 0;
+}
+.live-bus--tram .live-bus__body::after {
+  height: 5px;
+}
+.live-bus--tram .live-bus__puck {
+  left: -5px;
+  top: -5px;
+  width: 10px;
+  height: 10px;
+  border-width: 1.5px;
+}
+.live-bus--tram .live-bus__dot {
+  right: -4px;
+  top: -4px;
+  width: 7px;
+  height: 7px;
+  border-width: 1.5px;
+}
+.live-bus--tram .live-bus__heading {
+  left: -11px;
+  top: -11px;
+  width: 22px;
+  height: 22px;
+}
+.live-bus--tram .live-bus__heading::before {
+  border-left-width: 4px;
+  border-right-width: 4px;
+  border-bottom-width: 5px;
+}
+
 /* Live trip: buses that are not the line of the step on screen. */
 .live-bus.is-faded {
   opacity: 0.3;

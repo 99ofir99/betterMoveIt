@@ -7,6 +7,7 @@ import {
   lineKeysFromJourneys,
   prioritizeVehicles,
   toPreferredKeySet,
+  vehicleLabel,
   vehicleMatchesPreferred,
 } from './prioritizeVehicles';
 
@@ -275,7 +276,7 @@ const DAN_18 = {
   typeName: 'bus',
 };
 
-describe('light rail is never live-tracked', () => {
+describe('light rail without a route_id is never live-tracked', () => {
   it('an R1 journey yields no live keys, so bus 1 never shows', () => {
     const j = journeyOf(leg(R1));
     expect(lineKeysFromJourneys([j])).toEqual([]);
@@ -298,6 +299,46 @@ describe('light rail is never live-tracked', () => {
   it('skips tram favourites', () => {
     const favs = [{ id: '6350', line: { ...R1, id: '6350' } }] as FavoriteLine[];
     expect(lineKeysFromFavoriteLines(favs)).toEqual([]);
+  });
+});
+
+describe('Tevel light rail with a route_id is live-tracked by id only', () => {
+  const R1_ID = { ...R1, gtfsId: '34447', oppositeGtfsId: '34448' };
+  const tram = {
+    ...bus('t-2', 32.07, 34.78, '1', '34448'),
+    operatorRef: '22',
+    mode: 'tram' as const,
+  };
+  const dan1 = { ...bus('dan-1', 32.07, 34.78, '1', '9999'), operatorRef: '5' };
+
+  it('R1 leg keys are its two route_ids', () => {
+    const j = journeyOf(leg(R1_ID));
+    expect(journeyHasLiveTrackableLeg(j)).toBe(true);
+    expect(lineKeysFromJourneys([j])).toEqual(['id:34447|R1', 'id:34448|R1']);
+  });
+
+  it('shows the R1 tram, never Dan bus 1', () => {
+    const out = prioritizeVehicles([dan1, tram], {
+      near: NEAR,
+      preferredKeys: lineKeysFromJourneys([journeyOf(leg(R1_ID))]),
+      preferredOnly: true,
+    });
+    expect(out.map((v) => v.vehicleId)).toEqual(['t-2']);
+  });
+
+  it('a legacy bare "1" favourite never lights up the tram', () => {
+    expect(vehicleMatchesPreferred(tram, toPreferredKeySet(['1']))).toBe(false);
+    expect(vehicleMatchesPreferred(dan1, toPreferredKeySet(['1']))).toBe(true);
+  });
+
+  it('Jerusalem tram (no live feed) stays untracked', () => {
+    const kfir = { ...R1_ID, agencyId: '21', displayName: '1', agency: 'כפיר' };
+    expect(journeyHasLiveTrackableLeg(journeyOf(leg(kfir)))).toBe(false);
+  });
+
+  it('labels trams R1 and buses by number', () => {
+    expect(vehicleLabel(tram)).toBe('R1');
+    expect(vehicleLabel(dan1)).toBe('1');
   });
 });
 

@@ -20,6 +20,8 @@ export function LiveToast({ toast, lines, onDismiss, onTurnOff }: LiveToastProps
   if (!toast) return null;
   const shown = lines.slice(0, 3).join(', ');
   const many = lines.length > 1;
+  // Tevel lines read "R1" / "R3": count them as light rail trains, not buses.
+  const tramOnly = lines.length > 0 && lines.every((l) => /^R\d/.test(l));
   const linesLabel = shown ? (many ? t('Lines {lines}', { lines: shown }) : t('Line {line}', { line: shown })) : '';
   let title: string;
   let detail = linesLabel;
@@ -33,9 +35,11 @@ export function LiveToast({ toast, lines, onDismiss, onTurnOff }: LiveToastProps
         : t('Line {line} is not sending its location', { line: shown })
       : '';
   } else if (toast.count === 1) {
-    title = t('1 live bus on the map');
+    title = tramOnly ? t('1 live light rail train on the map') : t('1 live bus on the map');
   } else {
-    title = t('{n} live buses on the map', { n: toast.count });
+    title = tramOnly
+      ? t('{n} live light rail trains on the map', { n: toast.count })
+      : t('{n} live buses on the map', { n: toast.count });
   }
 
   return (

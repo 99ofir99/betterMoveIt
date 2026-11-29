@@ -12,6 +12,7 @@ import maplibregl from 'maplibre-gl';
 import type { LatLon, VehiclePosition } from '../../types';
 import { confidenceFromAge, formatVehicleAge } from '../../lib/vehicleAge';
 import type { PickSpotlightOptions, SpotlightPosition } from './types';
+import { isTramVehicle, vehicleLabel } from '../../lib/prioritizeVehicles';
 
 /** Glide duration between pings — shorter than the 5 s poll so buses settle. */
 const GLIDE_MS = 1600;
@@ -133,7 +134,8 @@ export class LiveVehicleLayer {
     heading.className = 'live-bus__heading';
     const body = document.createElement('div');
     body.className = 'live-bus__body';
-    body.innerHTML = BUS_SVG;
+    // Light rail gets a narrow red chip ("R1", no bus glyph) to keep the map calm.
+    if (!isTramVehicle(v)) body.innerHTML = BUS_SVG;
     const line = document.createElement('span');
     line.className = 'live-bus__line';
     body.appendChild(line);
@@ -189,9 +191,14 @@ export class LiveVehicleLayer {
     e.el.classList.toggle('is-dimmed', spot && !lit);
     const faded = !!v.faded && !lit;
     e.el.classList.toggle('is-faded', faded);
-    const label = v.lineName || v.routeId || '';
+    const tram = isTramVehicle(v);
+    e.el.classList.toggle('live-bus--tram', tram);
+    const label = vehicleLabel(v);
     e.line.textContent = label;
-    e.el.setAttribute('aria-label', `Bus ${label}, updated ${formatVehicleAge(v.timestamp)}`);
+    e.el.setAttribute(
+      'aria-label',
+      `${tram ? 'Light rail' : 'Bus'} ${label}, updated ${formatVehicleAge(v.timestamp)}`,
+    );
     e.age.textContent = formatVehicleAge(v.timestamp);
     const hasBearing = v.bearing != null && Number.isFinite(v.bearing);
     e.heading.hidden = !hasBearing;
