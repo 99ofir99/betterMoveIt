@@ -339,11 +339,24 @@ export default function App() {
     // focusedLineKeys only apply while Line Detail is open — never after close.
     const focused = selectedLineId ? focusedLineKeys : [];
     const relevant = [...journeyLineKeys, ...focused];
-    // Setting off: favourites only when nothing else is in focus (plain map).
-    const favs = liveShowFavorites || relevant.length === 0 ? favoriteLineKeys : [];
+    // Setting off: favourites only on the plain map. A route, live trip or open line
+    // hides them even when it has no live-tracked line (e.g. a light-rail-only route).
+    const routeOnScreen =
+      tripActive || !!selectedLineId || (activeTab === "directions" && state.panel === "journeys" && !!activeJourney);
+    const favs = liveShowFavorites || !routeOnScreen ? favoriteLineKeys : [];
     const keys = [...favs, ...relevant];
     return [...new Set(keys.map((k) => k.trim()).filter(Boolean))];
-  }, [favoriteLineKeys, journeyLineKeys, focusedLineKeys, selectedLineId, liveShowFavorites]);
+  }, [
+    favoriteLineKeys,
+    journeyLineKeys,
+    focusedLineKeys,
+    selectedLineId,
+    liveShowFavorites,
+    tripActive,
+    activeTab,
+    state.panel,
+    activeJourney,
+  ]);
 
   // Prefetch whenever we have lines to track — markers appear as soon as any map shows.
   const showVehicles = liveBuses && preferredLineKeys.length > 0;
@@ -1219,10 +1232,16 @@ export default function App() {
 
   /** Called when user pages the LegPager dots during active trip. */
   const handleSelectTripLeg = useCallback((legIndex: number) => {
+    // Back on the step you're on now: centre on yourself again and follow.
+    if (legIndex === activeTrip?.legIndex) {
+      setTripFocusLegIndex(null);
+      setMapUserPanned(false);
+      return;
+    }
     setTripFocusLegIndex(legIndex);
     // Previewing another step pauses auto-follow (Moovit behaviour).
     setMapUserPanned(true);
-  }, []);
+  }, [activeTrip?.legIndex]);
 
   /** Recenter map on user during active trip + hide the recenter button. */
   const handleTripRecenter = useCallback(async () => {
@@ -1451,6 +1470,9 @@ export default function App() {
             tripLive &&
             !mapUserPanned &&
             (tripFocusLegIndex == null || tripFocusLegIndex === activeTrip?.legIndex)
+          }
+          followZoom={
+            activeTrip?.phase === "onboard" || activeTrip?.phase === "alight" ? 14.5 : 16
           }
           focusLegIndex={
             tripLive && tripFocusLegIndex != null && tripFocusLegIndex !== activeTrip?.legIndex
