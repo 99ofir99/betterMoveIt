@@ -342,36 +342,68 @@ export class JourneyPlanner {
     }
 
     // 4) Moovit mode diversity: when light rail serves the destination area,
-    //    surface at least one feeder→R1/R3 itinerary even if buses are faster.
-    //    Runs even when MAX_RESULTS is full — buses must not hide the tram card.
-    if (!journeys.some(journeyHasRailMode)) {
-      const destRoutes = routesServingStops(s, egressByStop.keys(), day);
-      const tramDestRoutes = [];
-      const banDestBuses = new Set();
-      for (const ri of destRoutes) {
-        const o = s.routeObject(ri);
-        const fam = modeFamily(o.type, o.typeName);
-        if (fam === 'tram' || fam === 'rail') tramDestRoutes.push(ri);
-        else banDestBuses.add(ri);
-      }
-      if (tramDestRoutes.length && banDestBuses.size) {
-        const ensureSlot = () => {
-          if (journeys.length < MAX_RESULTS + 2) return;
-          const drop = journeys.findIndex((j) => j.kind === 'later' && !journeyHasRailMode(j));
-          if (drop >= 0) journeys.splice(drop, 1);
-        };
-
-        const railSearch = this.planOnce({
-          ...ctx,
-          departAt: secondsSinceMidnight,
-          bannedRoutes: banDestBuses,
-        });
-        const railJ = railSearch?.journey ?? null;
-        if (railJ && journeyHasRailMode(railJ)) {
-          ensureSlot();
-          pushJourney(railJ, 'mode_alt');
+    //    surface feeder→R1/R3 itineraries even if buses are faster. Runs even
+    //    when MAX_RESULTS is full — buses must not hide the tram card.
+    //    Besides "leave now", each bus-only option's first line gets its own
+    //    tram try (506 → R1 next to 506 → 40/50), so a tram card from one feeder
+    //    (500 → R3) does not hide the same transfer from another feeder.
+    const destRoutes = routesServingStops(s, egressByStop.keys(), day);
+    const tramDestRoutes = [];
+    const banDestBuses = new Set();
+    for (const ri of destRoutes) {
+      const o = s.routeObject(ri);
+      const fam = modeFamily(o.type, o.typeName);
+      if (fam === 'tram' || fam === 'rail') tramDestRoutes.push(ri);
+      else banDestBuses.add(ri);
+    }
+    if (tramDestRoutes.length && banDestBuses.size) {
+      const hadRail = journeys.some(journeyHasRailMode);
+      const ensureSlot = () => {
+        if (journeys.length < MAX_RESULTS + 2) return;
+        const drop = journeys.findIndex((j) => j.kind === 'later' && !journeyHasRailMode(j));
+        if (drop >= 0) journeys.splice(drop, 1);
+      };
+      const firstRouteIdx = (j) => j?.legs?.find((l) => l.mode === 'transit')?.route?.index;
+      const railFirstRoutes = new Set(
+        journeys.filter(journeyHasRailMode).map(firstRouteIdx).filter((x) => x != null)
+      );
+      const tryRail = (departAt, keepRoute) => {
+        let bannedRoutes = banDestBuses;
+        if (keepRoute != null && banDestBuses.has(keepRoute)) {
+          bannedRoutes = new Set(banDestBuses);
+          bannedRoutes.delete(keepRoute);
         }
+        const r = this.planOnce({ ...ctx, departAt, bannedRoutes });
+        const j = r?.journey ?? null;
+        if (!j || !journeyHasRailMode(j)) return null;
+        // A feeder try may land on another feeder (444's slot finds 506 → R1):
+        // keep it unless that first line already has a tram card.
+        if (keepRoute != null && railFirstRoutes.has(firstRouteIdx(j))) return null;
+        ensureSlot();
+        if (!pushJourney(j, 'mode_alt')) return null;
+        const fr = firstRouteIdx(j);
+        if (fr != null) railFirstRoutes.add(fr);
+        return j;
+      };
 
+      const railJ = hadRail ? null : tryRail(secondsSinceMidnight, null);
+
+      // Feeder lines of the bus-only options, soonest first.
+      const feeders = [];
+      const seenFeeder = new Set();
+      for (const j of [...journeys].sort((a, b) => a.arrivalSeconds - b.arrivalSeconds)) {
+        if (journeyHasRailMode(j) || j.transfers < 1) continue;
+        const fr = firstRouteIdx(j);
+        if (fr == null || seenFeeder.has(fr)) continue;
+        seenFeeder.add(fr);
+        feeders.push({ route: fr, departAt: j.departSeconds });
+      }
+      for (const f of feeders.slice(0, 4)) {
+        if (railFirstRoutes.has(f.route)) continue;
+        tryRail(f.departAt, f.route);
+      }
+
+      if (!hadRail) {
         let railCursor = firstBoardSec(railJ);
         if (railCursor == null) railCursor = secondsSinceMidnight + 20 * 60;
         else railCursor += 60;
@@ -470,30 +502,35 @@ export class JourneyPlanner {
 
     // Moovit corridor badges: expand last-leg alternatives (1/66/50/82…, 286/186…)
     // into sibling journeys so the client can clamp them onto one card.
-    const withCorridor = [...pruned];
-    for (const j of pruned) {
-      if (withCorridor.length >= MAX_RESULTS + CORRIDOR_ALT_LIMIT) break;
-      for (const alt of this.findLastLegCorridorAlts(j, {
-        egressByStop,
-        activeService,
-        day,
-        s,
-      })) {
-        if (withCorridor.length >= MAX_RESULTS + CORRIDOR_ALT_LIMIT) break;
+    // Siblings are handed out round-robin (each card's best sibling first) so a
+    // bus card with many parallels cannot use up the budget before the tram
+    // card gets its R1 next to R3.
+    const altBudget = MAX_RESULTS + CORRIDOR_ALT_LIMIT - pruned.length;
+    const altLists = pruned.map((j) =>
+      altBudget > 0
+        ? this.findLastLegCorridorAlts(j, { egressByStop, activeService, day, s })
+        : []
+    );
+    const extras = [];
+    for (let depth = 0; extras.length < altBudget; depth++) {
+      let any = false;
+      for (const list of altLists) {
+        if (extras.length >= altBudget) break;
+        const alt = list[depth];
+        if (!alt) continue;
+        any = true;
         if (alt.transitKey && seenTrip.has(alt.transitKey)) continue;
         if (alt.transitKey) seenTrip.add(alt.transitKey);
-        withCorridor.push(alt);
+        extras.push(alt);
       }
+      if (!any) break;
     }
-
-    withCorridor.sort(
-      (a, b) =>
-        journeyScore(a) - journeyScore(b) ||
-        a.transfers - b.transfers ||
-        a.arrivalSeconds - b.arrivalSeconds
-    );
-
-    const kept = withCorridor.slice(0, MAX_RESULTS + CORRIDOR_ALT_LIMIT);
+    const byScore = (a, b) =>
+      journeyScore(a) - journeyScore(b) ||
+      a.transfers - b.transfers ||
+      a.arrivalSeconds - b.arrivalSeconds;
+    // Every real option survives the cap; siblings only fill what is left.
+    const kept = [...pruned.slice(0, MAX_RESULTS + CORRIDOR_ALT_LIMIT), ...extras].sort(byScore);
     // Geometry / intermediate stops only for journeys we actually return.
     for (const j of kept) this.enrichJourneyDetails(j);
 
