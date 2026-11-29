@@ -17,6 +17,7 @@
 
 import { addDaysDateInt, DAY_SEC, haversine } from './store.js';
 import { modeFamily } from './lightRailBrand.js';
+import { AT_STOP_M, NO_LIVE, planLiveArrays } from './liveTrips.js';
 
 const INF = 0x7fffffff;
 const MAX_ROUNDS = 6;
@@ -163,8 +164,13 @@ export class JourneyPlanner {
    * @param {number} p.dateInt  YYYYMMDD in feed-local time
    * @param {number} p.dow      0=Sunday
    * @param {number} p.secondsSinceMidnight  departure time (may exceed 86400 for GTFS next-day)
+   * @param {{ trips: Map<number, object>, nowMs: number } | null} [p.live]  live trips
+   *   (liveTrips.js), only for a search that leaves now. The planner then boards a late
+   *   bus that has not come yet, skips one that already went by or will have gone before
+   *   the rider gets to the stop, and counts a late bus's lateness in what it connects to.
+   *   Leg times in the answer stay the timetable's; the app adds the live delay on top.
    */
-  plan({ from, to, dateInt, dow, secondsSinceMidnight, maxWalkM = 1200, walkSpeedMps = 1.35 }) {
+  plan({ from, to, dateInt, dow, secondsSinceMidnight, maxWalkM = 1200, walkSpeedMps = 1.35, live = null }) {
     const s = this.store;
     const t0 = Date.now();
     this.walkSpeedMps = walkSpeedMps;
@@ -196,7 +202,16 @@ export class JourneyPlanner {
       };
     }
 
-    const ctx = { access, egressByStop, destPoint, originPoint: from, activeService, day, s };
+    const ctx = {
+      access,
+      egressByStop,
+      destPoint,
+      originPoint: from,
+      activeService,
+      day,
+      s,
+      live: planLiveArrays(s, live, dateInt),
+    };
     const MAX_RESULTS = 8;
 
     // Primary answer: leave now, arrive as early as possible.
@@ -224,9 +239,11 @@ export class JourneyPlanner {
       return true;
     };
 
+    // When the first ride really leaves (a late bus: after its timetable time), so the
+    // next search starts after it instead of finding the same bus again.
     const firstBoardSec = (j) => {
       const t = j?.legs?.find((l) => l.mode === 'transit');
-      return t?.departure ?? j?.departSeconds ?? null;
+      return t?.departure != null ? t.departure + (t.lateSec ?? 0) : (j?.departSeconds ?? null);
     };
 
     const pullRoundAlternatives = (snapshots, queryDepart) => {
@@ -274,6 +291,7 @@ export class JourneyPlanner {
           day: night,
           activeService: night.activeSvc,
           departAt: nightCursor,
+          live: planLiveArrays(s, live, night.dateInt),
         });
         const j = r?.journey;
         if (!j?.transitKey) break;
@@ -330,7 +348,10 @@ export class JourneyPlanner {
       const later = this.planOnce({ ...ctx, departAt: cursor });
       if (!later?.journey) break;
       const before = journeys.length;
-      pushJourney(later.journey, 'later');
+      // An option a simpler one already beats is dropped at the end anyway; do not let
+      // it take a result slot here (late buses make many of those).
+      const beaten = journeys.some((p) => transferDominated(later.journey, p));
+      if (!beaten) pushJourney(later.journey, 'later');
       const board = firstBoardSec(later.journey);
       if (board == null || board + 60 <= cursor) {
         cursor += 20 * 60;
@@ -338,7 +359,7 @@ export class JourneyPlanner {
         cursor = board + 60;
       }
       // If nothing new stuck and we are not advancing usefully, stop.
-      if (journeys.length === before && i >= 2) break;
+      if (journeys.length === before && i >= 2 && !beaten) break;
     }
 
     // 4) Moovit mode diversity: when light rail serves the destination area,
@@ -500,6 +521,10 @@ export class JourneyPlanner {
       if (!nearClone) pruned.push(j);
     }
 
+    // Ranked on real times; from here on the answer carries timetable times and the
+    // app puts each ride's live delay on top (one source for every screen).
+    for (const j of pruned) toTimetableTimes(j);
+
     // Moovit corridor badges: expand last-leg alternatives (1/66/50/82…, 286/186…)
     // into sibling journeys so the client can clamp them onto one card.
     // Siblings are handed out round-robin (each card's best sibling first) so a
@@ -525,14 +550,18 @@ export class JourneyPlanner {
       }
       if (!any) break;
     }
+    const realScore = (j) => journeyScore(j) + (j._lateLast ?? 0);
     const byScore = (a, b) =>
-      journeyScore(a) - journeyScore(b) ||
+      realScore(a) - realScore(b) ||
       a.transfers - b.transfers ||
       a.arrivalSeconds - b.arrivalSeconds;
     // Every real option survives the cap; siblings only fill what is left.
     const kept = [...pruned.slice(0, MAX_RESULTS + CORRIDOR_ALT_LIMIT), ...extras].sort(byScore);
     // Geometry / intermediate stops only for journeys we actually return.
-    for (const j of kept) this.enrichJourneyDetails(j);
+    for (const j of kept) {
+      delete j._lateLast;
+      this.enrichJourneyDetails(j);
+    }
 
     return {
       // Keep corridor siblings even past MAX_RESULTS so clamp can merge badges.
@@ -619,6 +648,7 @@ export class JourneyPlanner {
     day,
     s,
     bannedRoutes,
+    live,
   }) {
     const walk = (m) => Math.round(m / this.walkSpeedMps);
     const banned = bannedRoutes instanceof Set ? bannedRoutes : null;
@@ -635,6 +665,10 @@ export class JourneyPlanner {
     const dayTrips = day?.trips;
     const dayRows = day?.rows;
     const useDay = Boolean(dayStart && dayTrips && dayRows);
+    // Live view (see plan()): per-trip delay and distance driven, or null.
+    const liveDelay = useDay && live ? live.delay : null;
+    const liveDist = liveDelay ? live.dist : null;
+    const lateLookback = liveDelay ? live.maxLateSec : 0;
 
     // Round 0: walk from the origin to the first stops.
     const reach0 = [];
@@ -723,7 +757,8 @@ export class JourneyPlanner {
         let start;
         let end;
         if (useDay) {
-          start = s.lowerBoundDayStopTrip(day, stop, boardTime);
+          // A late bus is still coming after its timetable time: look back for those.
+          start = s.lowerBoundDayStopTrip(day, stop, lateLookback ? Math.max(0, boardTime - lateLookback) : boardTime);
           end = dayStart[stop + 1];
         } else {
           start = s.lowerBoundStopTrip(stop, boardTime);
@@ -738,13 +773,26 @@ export class JourneyPlanner {
           if (!useDay && activeService && !activeService[s.tripService[trip]]) continue;
 
           const row = useDay ? dayRows[idx] : s.stopTripRow[idx];
+          // Seconds a tracked bus runs late; what it reaches is reached that much later.
+          let late = 0;
+          if (liveDelay) {
+            const d = liveDelay[trip];
+            if (d === NO_LIVE) {
+              if (dep < boardTime) continue;
+            } else {
+              // Gone before the rider can be at the stop (early bus), or already past it.
+              if (dep + d < boardTime) continue;
+              if (liveDist[trip] > s.stDist[row] + AT_STOP_M) continue;
+              if (d > 0) late = d;
+            }
+          }
           if (boardGenBuf[trip] === boardGen && boardRowBuf[trip] <= row) continue;
           boardGenBuf[trip] = boardGen;
           boardRowBuf[trip] = row;
 
           const tEnd = s.tripStopStart[trip + 1];
           for (let r = row + 1; r < tEnd; r++) {
-            const arr = s.stArrival[r];
+            const arr = s.stArrival[r] + late;
             const ds = s.stStopIdx[r];
             if (arr < best[ds]) {
               best[ds] = arr;
@@ -755,8 +803,10 @@ export class JourneyPlanner {
                 boardRow: row,
                 alightStop: ds,
                 alightRow: r,
+                // Timetable times; `late` is kept beside them.
                 departure: dep,
-                arrival: arr,
+                arrival: arr - late,
+                late,
               });
               improved.push(ds);
             }
@@ -887,6 +937,8 @@ export class JourneyPlanner {
           tripId: s.tripGtfsId ? s.tripGtfsId[trip] : undefined,
           // Store trip index (same id the stop boards report), so the app can find this exact bus.
           tripIndex: trip,
+          // Seconds the bus was running late when this was planned (see plan()).
+          ...(p.late ? { lateSec: p.late } : {}),
         });
         stop = p.boardStop;
       }
@@ -989,7 +1041,7 @@ export class JourneyPlanner {
     let readySec = last.departure - 120;
     for (let i = lastIdx - 1; i >= 0; i--) {
       if (legs[i].mode === 'transit' && Number.isFinite(legs[i].arrival)) {
-        readySec = legs[i].arrival;
+        readySec = legs[i].arrival + (legs[i].lateSec ?? 0);
         break;
       }
     }
@@ -1096,6 +1148,11 @@ export class JourneyPlanner {
       // Egress walk after last ride still ends at the same destination.
       const arriveAt = alt.arrival + (journey.arrivalSeconds - last.arrival);
       const j = this.describe(newLegs, journey.departSeconds, arriveAt);
+      // `arriveAt` is already a timetable time here; only the leave time was real.
+      if (j._late) {
+        j._late.last = 0;
+        toTimetableTimes(j);
+      }
       j.kind = 'corridor_alt';
       j.corridorOf = journey.transitKey;
       out.push(j);
@@ -1147,7 +1204,19 @@ export class JourneyPlanner {
       .join('|');
 
     // Travel time = leave-for-this-trip → arrive (not query-now → arrive).
-    const departSeconds = this.journeyDepartSeconds(legs, queryDepartAt);
+    // With live data a search runs on real times: a late first bus is left for later,
+    // a late last bus arrives later. plan() turns these back into timetable times
+    // (toTimetableTimes) once the options are ranked.
+    let lateFirst = 0;
+    let lateLast = 0;
+    let firstSeen = false;
+    for (const l of legs) {
+      if (l.mode !== 'transit') continue;
+      if (!firstSeen) lateFirst = l.lateSec ?? 0;
+      firstSeen = true;
+      lateLast = l.lateSec ?? 0;
+    }
+    const departSeconds = this.journeyDepartSeconds(legs, queryDepartAt) + lateFirst;
     let durationSec = arriveAt - departSeconds;
     // Guard against crossed midnight / GTFS day wrap weirdness.
     if (durationSec < 0) durationSec += 86400;
@@ -1168,8 +1237,20 @@ export class JourneyPlanner {
       transitSec,
       routes,
       primaryRouteColor: legs.find((l) => l.mode === 'transit')?.route.color || null,
+      ...(lateFirst || lateLast ? { _late: { first: lateFirst, last: lateLast } } : {}),
     };
   }
+}
+
+/** Real (live) journey times back to the timetable's; see describe(). */
+function toTimetableTimes(j) {
+  const late = j._late;
+  if (!late) return;
+  delete j._late;
+  j.departSeconds -= late.first;
+  j.arrivalSeconds -= late.last;
+  j.durationSec = Math.max(0, j.arrivalSeconds - j.departSeconds);
+  j._lateLast = late.last;
 }
 
 /**

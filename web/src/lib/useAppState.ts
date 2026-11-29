@@ -9,6 +9,8 @@
 import { arriveBySearchStart, rankForArriveBy } from './arriveBy';
 import { israelClock } from './format';
 import { journeyHasDeparted, markNextDay, tagServiceDate } from './journeyStale';
+import { journeyLiveKeys, liveJourney } from './liveJourney';
+import { watchTripLive } from './tripLive';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api';
 import { journeyLines } from './suggestedLines';
@@ -382,10 +384,13 @@ export function useAppState(opts?: { watchLocation?: boolean }) {
       return;
     }
     const journeys = plan.journeys;
+    // Tracked buses: "left" means the bus really left the stop, not its timetable time,
+    // so a late bus stays on the list while it is still coming.
+    const unwatch = watchTripLive(journeys.map((j) => journeyLiveKeys(j)[0] ?? null));
     const check = () => {
       if (document.visibilityState === 'hidden') return;
       if (Date.now() - lastAutoReplanRef.current < 60_000) return;
-      if (journeys.some((j) => journeyHasDeparted(j))) {
+      if (journeys.some((j) => journeyHasDeparted(liveJourney(j)))) {
         lastAutoReplanRef.current = Date.now();
         void planTripRef.current(undefined, undefined, { forceNow: true });
       }
@@ -394,6 +399,7 @@ export function useAppState(opts?: { watchLocation?: boolean }) {
     const id = window.setInterval(check, 30_000);
     document.addEventListener('visibilitychange', check);
     return () => {
+      unwatch();
       window.clearInterval(id);
       document.removeEventListener('visibilitychange', check);
     };

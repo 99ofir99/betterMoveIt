@@ -12,9 +12,11 @@ import { loadHistory } from './history';
 import { api } from './api';
 import { normalizeJourneyTiming } from './journeyTiming';
 import { sortJourneys } from './sort';
-import { bestBoardingMinutes } from './boardingEta';
+import { legBoardingEta } from './boardingEta';
+import { journeyLiveKeys, liveJourney } from './liveJourney';
+import { tripLiveKey } from './tripLive';
 import { minutesUntilDepart, secondsSinceLocalMidnight } from './format';
-import { dayOffsetOf, journeyHasDeparted, markNextDay, plannedRideMinMinutes, tagServiceDate } from './journeyStale';
+import { dayOffsetOf, journeyHasDeparted, markNextDay, tagServiceDate } from './journeyStale';
 import type { Journey, LatLon, Place, TransitLeg } from '../types';
 import type { FrequentDestResult } from '../components/home/types';
 import { getLocale } from './i18n';
@@ -42,18 +44,26 @@ function fmtArrival(secs: number): string {
   return `${h12}:${String(m).padStart(2, '0')} ${period}`;
 }
 
-type BoardLeave = {
-  minutes: number;
-  departure: number;
-  live: boolean;
-  confidence?: import('../types').ArrivalConfidence;
-  source?: import('../types').ArrivalSource;
-} | null;
+/** Planned rides' live delays from the server, applied to the journey (see liveJourney.ts). */
+async function withLiveDelays(journey: Journey, signal?: AbortSignal): Promise<Journey> {
+  const keys = journeyLiveKeys(journey).filter((k): k is string => Boolean(k));
+  if (keys.length === 0) return journey;
+  try {
+    const lives = await api.tripsLive(keys, signal);
+    const byKey = new Map(lives.map((l) => [`${l.trip}@${l.at}`, l]));
+    return liveJourney(journey, (leg) => byKey.get(tripLiveKey(leg) ?? ''));
+  } catch {
+    return journey;
+  }
+}
 
-/** Derive display values from a planned journey (schedule fallback). */
+/**
+ * Derive display values from a journey (with live delays applied when known).
+ * "Leaves in" is the planned bus at its boarding stop, the same time the results
+ * card and the route details show; a walk-only trip uses its own start.
+ */
 function deriveDisplay(
-  journey: Journey,
-  boardLeave: BoardLeave = null
+  journey: Journey
 ): Pick<
   FrequentDestResult,
   | 'leavesInMin'
@@ -67,20 +77,16 @@ function deriveDisplay(
   | 'boardingStop'
 > {
   const now = nowSeconds();
+  const firstTransit = journey.legs.find((l): l is TransitLeg => l.mode === 'transit');
+  const boarding = firstTransit ? legBoardingEta(firstTransit, now) : null;
   const scheduled = minutesUntilDepart(journey.departSeconds, now, dayOffsetOf(journey));
-  const scheduleMin = scheduled.minutes;
-  // Prefer live board / vehicle ETA when available (Moovit).
-  const leavesInMin =
-    boardLeave != null && boardLeave.minutes >= 0 ? boardLeave.minutes : scheduleMin;
-  const leavesDepartureSec = boardLeave?.departure ?? journey.departSeconds;
-  const leavesLive = Boolean(boardLeave?.live);
-  const leavesConfidence =
-    boardLeave?.confidence ?? (leavesLive ? 'high' : 'none');
-  const leavesSource = boardLeave?.source ?? (leavesLive ? 'live' : 'schedule');
+  const leavesInMin = boarding ? boarding.minutes : scheduled.minutes;
+  const leavesDepartureSec = boarding ? boarding.departure : journey.departSeconds;
+  const leavesLive = Boolean(boarding?.live);
+  const leavesConfidence = boarding?.confidence ?? 'none';
+  const leavesSource = boarding?.source ?? 'schedule';
   const arriveLabel = fmtArrival(journey.arrivalSeconds);
   const durationMin = Math.round(journey.durationSec / 60);
-
-  const firstTransit = journey.legs.find((l): l is TransitLeg => l.mode === 'transit');
   const boardingStop = firstTransit?.fromName ?? null;
 
   return {
@@ -132,6 +138,9 @@ export function useFrequentDestination(
   const walkableRef = useRef<{ origin: string; keys: Set<string> }>({ origin: '', keys: new Set() });
   const [skipTick, setSkipTick] = useState(0);
   const journeyRef = useRef<Journey | null>(null);
+  /** `journeyRef`'s journey with live delays applied, and which journey it was made from. */
+  const liveRef = useRef<Journey | null>(null);
+  const liveOf = useRef<Journey | null>(null);
   /** Bumped when the planned bus has left, so the card plans again from now. */
   const [replan, setReplan] = useState(0);
   const lastReplanRef = useRef(0);
@@ -262,24 +271,14 @@ export function useFrequentDestination(
         const derived = journey ? deriveDisplay(journey) : { ...emptyDerived };
         setResult({ place: destSnap, journey, loading: false, ...derived });
 
-        const firstTransit = journey?.legs.find((l): l is TransitLeg => l.mode === 'transit');
-        if (!journey || !firstTransit?.from.stopId) return;
-        try {
-          const board = await api.stopDepartures(firstTransit.from.stopId, ctrl.signal);
-          if (ctrl.signal.aborted) return;
-          const best = bestBoardingMinutes(
-            board.departures,
-            firstTransit,
-            undefined,
-            plannedRideMinMinutes(firstTransit.departure, undefined, dayOffsetOf(firstTransit))
-          );
-          if (!best) return;
-          setResult((prev) =>
-            prev && prev.journey === journey ? { ...prev, ...deriveDisplay(journey, best) } : prev
-          );
-        } catch {
-          /* schedule fallback */
-        }
+        if (!journey) return;
+        const live = await withLiveDelays(journey, ctrl.signal);
+        if (ctrl.signal.aborted || journeyRef.current !== journey) return;
+        liveRef.current = live;
+        liveOf.current = journey;
+        setResult((prev) =>
+          prev && prev.journey === journey ? { ...prev, ...deriveDisplay(live) } : prev
+        );
       })
       .catch(() => {
         if (!ctrl.signal.aborted) {
@@ -287,39 +286,31 @@ export function useFrequentDestination(
         }
       });
 
-    // Refresh live boarding ETA every 25s; re-plan only once the planned bus has left.
-    const onVisible = () => {
+    // Refresh the live times every 25s; re-plan only once the planned bus has left
+    // (a tracked bus: when it really left the stop, which may be after its timetable time).
+    const departed = () => {
       const j = journeyRef.current;
-      if (document.visibilityState !== 'hidden' && j && journeyHasDeparted(j)) {
-        requestReplan();
-      }
+      if (!j) return false;
+      const live = liveRef.current;
+      return journeyHasDeparted(live && live !== j && liveOf.current === j ? live : j);
+    };
+    const onVisible = () => {
+      if (document.visibilityState !== 'hidden' && departed()) requestReplan();
     };
     document.addEventListener('visibilitychange', onVisible);
     const refreshId = window.setInterval(() => {
       const j = journeyRef.current;
-      if (j && journeyHasDeparted(j)) {
-        requestReplan();
-        return;
-      }
-      const firstTransit = j?.legs.find((l): l is TransitLeg => l.mode === 'transit');
-      if (!j || !firstTransit?.from.stopId) return;
-      void api
-        .stopDepartures(firstTransit.from.stopId)
-        .then((board) => {
-          const best = bestBoardingMinutes(
-                board.departures,
-                firstTransit,
-                undefined,
-                plannedRideMinMinutes(firstTransit.departure, undefined, dayOffsetOf(firstTransit))
-              );
-          if (best == null) return;
-          setResult((prev) =>
-            prev && prev.journey
-              ? { ...prev, ...deriveDisplay(prev.journey, best) }
-              : prev
-          );
-        })
-        .catch(() => {});
+      if (!j) return;
+      void withLiveDelays(j).then((live) => {
+        if (journeyRef.current !== j) return;
+        liveRef.current = live;
+        liveOf.current = j;
+        if (journeyHasDeparted(live)) {
+          requestReplan();
+          return;
+        }
+        setResult((prev) => (prev && prev.journey === j ? { ...prev, ...deriveDisplay(live) } : prev));
+      });
     }, 25_000);
 
     return () => {

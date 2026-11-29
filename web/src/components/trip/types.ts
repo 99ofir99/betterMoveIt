@@ -26,6 +26,11 @@ export interface NextAction {
 
 /** Full in-flight state of an active trip. */
 export interface ActiveTripState {
+  /**
+   * `journey` as it is expected to run now: tracked buses carry their live delay
+   * (lib/liveJourney.ts). Screens show times from this one; `journey` stays the plan.
+   */
+  liveJourney?: Journey;
   /** The journey being navigated. */
   journey: Journey;
   phase: TripPhase;

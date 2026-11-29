@@ -7,7 +7,8 @@ import { fileURLToPath } from 'node:url';
 import { getStore, haversine } from './store.js';
 import { JourneyPlanner } from './raptor.js';
 import { departuresAtStop, nextDepartureAtStop, nextForRouteAtStop, routeTimetableAtStop } from './departures.js';
-import { fetchActiveVehicles, fetchStopMonitoring, siriConfigured } from './siri.js';
+import { fetchActiveVehicles, fetchStopMonitoring, siriConfigured, tripLiveFeed } from './siri.js';
+import { israelMidnightMs, liveForPlannedTrip, liveTripsFromFeed } from './liveTrips.js';
 import { applyVehicleEtas } from './vehicleEta.js';
 import { vehicleRoute } from './vehicleRoute.js';
 import { assignLiveToGroups } from './liveAssign.js';
@@ -99,6 +100,34 @@ function feedClock(dateParam, timeParam) {
   );
 }
 
+// ------------------------------------------------------------------ live trips
+
+/**
+ * Express 4 does not catch a rejected async handler (the process would die on it):
+ * hand the error to Express like a thrown one in a plain handler.
+ */
+const safe = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+
+/**
+ * Trip-exact live data for boards (see liveTrips.js), or null when the feed cannot name
+ * trips or the caller asked about another time than now. Never waits long on the feed:
+ * after `waitMs` the last known positions are used (old fixes fall back to the timetable).
+ */
+async function liveNow(req, waitMs = 3500) {
+  if (!tripLiveFeed || req?.query?.date || req?.query?.time) return null;
+  let vehicles = null;
+  try {
+    const res = await Promise.race([
+      fetchActiveVehicles({}),
+      new Promise((resolve) => setTimeout(() => resolve(null), waitMs)),
+    ]);
+    vehicles = res?.vehicles?.length ? res.vehicles : null;
+  } catch {
+    /* live data is best-effort */
+  }
+  return { trips: liveTripsFromFeed(store, vehicles), nowMs: Date.now() };
+}
+
 // ------------------------------------------------------------------ health
 
 app.get('/api/health', (_req, res) => {
@@ -130,7 +159,7 @@ app.get('/api/search', (req, res) => {
   res.json({ results: [...lines, ...stops] });
 });
 
-app.get('/api/nearby', (req, res) => {
+app.get('/api/nearby', safe(async (req, res) => {
   const lat = Number(req.query.lat);
   const lon = Number(req.query.lon);
   const radius = Number(req.query.radius || 700);
@@ -140,10 +169,12 @@ app.get('/api/nearby', (req, res) => {
   }
   const clock = feedClock(req.query.date, req.query.time);
   const near = store.nearby(lat, lon, radius, withDepartures ? 18 : 30);
+  // Same live times as the stop's own board (a short wait: this list must stay snappy).
+  const live = withDepartures ? await liveNow(req, 400) : null;
   const stops = near.map((n) => {
     const stop = { ...store.stopObject(n.stop), distance: Math.round(n.distance) };
     if (!withDepartures) return stop;
-    const board = departuresAtStop(store, n.stop, clock, 5400, 4);
+    const board = departuresAtStop(store, n.stop, clock, 5400, 4, live);
     return {
       ...stop,
       departures: board.departures.slice(0, 4).map((d) => ({
@@ -179,7 +210,7 @@ app.get('/api/nearby', (req, res) => {
       .map(([r, s]) => ({ ...store.routeObject(r), distance: Math.round(s.distance) }));
   }
   res.json(lines ? { stops, lines, time: clock } : { stops, time: clock });
-});
+}));
 
 /** Live departures at a stop for the next N minutes (the "arrivals board"). */
 app.get('/api/stop/:id/departures', async (req, res) => {
@@ -187,7 +218,10 @@ app.get('/api/stop/:id/departures', async (req, res) => {
   if (stopIdx === undefined) return res.status(404).json({ error: 'unknown stop' });
   const clock = feedClock(req.query.date, req.query.time);
   const horizon = Number(req.query.horizon || 7200);
-  const board = departuresAtStop(store, stopIdx, clock, horizon, 40);
+  // Feed that names each bus's trip: every time on the board is that trip's timetable
+  // time plus its measured delay (liveTrips.js). Otherwise the older overlays below.
+  const tripLive = await liveNow(req);
+  const board = departuresAtStop(store, stopIdx, clock, horizon, 40, tripLive);
 
   // Overlay SIRI expected times when a key is configured; else estimate from live vehicles.
   // Moovit accuracy: green/yellow/red from GPS freshness; black = schedule.
@@ -205,7 +239,7 @@ app.get('/api/stop/:id/departures', async (req, res) => {
     );
   }
 
-  if (siriConfigured() && stop.code) {
+  if (!tripLive && siriConfigured() && stop.code) {
     live = await fetchStopMonitoring(stop.code);
     if (live.visits?.length) {
       const routeShort = store.shortNameForLineRef;
@@ -294,7 +328,7 @@ app.get('/api/stop/:id/departures', async (req, res) => {
   }
 
   // Hasadna / MOT vehicle positions → ETA + confidence when SM didn't GPS-confirm.
-  try {
+  if (!tripLive) try {
     const d = 0.08; // ~9 km bbox around the stop
     const vehiclesRes = await Promise.race([
       fetchActiveVehicles({
@@ -356,19 +390,20 @@ app.get('/api/lines/:id', (req, res) => {
 });
 
 /** Per-stop schedule for a line (next departures along the pattern). */
-app.get('/api/lines/:id/schedule', (req, res) => {
+app.get('/api/lines/:id/schedule', safe(async (req, res) => {
   const routeIdx = Number(req.params.id);
   if (!Number.isInteger(routeIdx)) return res.status(400).json({ error: 'invalid line id' });
   const direction = req.query.direction !== undefined ? Number(req.query.direction) : undefined;
   const detail = store.routeDetail(routeIdx, direction);
   if (!detail) return res.status(404).json({ error: 'unknown line' });
   const clock = feedClock(req.query.date, req.query.time);
+  const live = await liveNow(req, 1500);
   const stops = detail.stops.map((s) => {
     const stopIdx = store.stopIndexByGtfsId.get(s.id);
     const next =
       stopIdx === undefined
         ? []
-        : nextForRouteAtStop(store, stopIdx, routeIdx, clock, 4, detail.direction);
+        : nextForRouteAtStop(store, stopIdx, routeIdx, clock, 4, detail.direction, live);
     return { ...s, next };
   });
   res.json({
@@ -380,7 +415,7 @@ app.get('/api/lines/:id/schedule', (req, res) => {
     stops,
     time: clock,
   });
-});
+}));
 
 /** A line's timetable at one stop for one day (`day` = 0 today … 6). */
 app.get('/api/lines/:id/timetable', (req, res) => {
@@ -402,6 +437,30 @@ app.get('/api/lines/:id/timetable', (req, res) => {
     departures: routeTimetableAtStop(store, stopIdx, routeIdx, clock, day, direction),
   });
 });
+
+/**
+ * Live state of planned rides: `q=<trip>@<epochSec>,…` where epochSec is the timetable time
+ * the trip leaves the rider's boarding stop. Answers with each trip's delay, so the app
+ * shifts every time of that ride (boarding, stops on the way, getting off) by one number.
+ */
+app.get('/api/trips/live', safe(async (req, res) => {
+  const items = String(req.query.q || '')
+    .split(',')
+    .slice(0, 60)
+    .map((part) => {
+      const [trip, at] = part.split('@').map(Number);
+      return { trip, at };
+    })
+    .filter((x) => Number.isInteger(x.trip) && Number.isFinite(x.at));
+  const live = await liveNow(req, 2500);
+  const nowMs = Date.now();
+  res.json({
+    now: nowMs,
+    trips: items.map((x) =>
+      live ? liveForPlannedTrip(store, live.trips, x.trip, x.at, nowMs) : { trip: x.trip, at: x.at, live: false },
+    ),
+  });
+}));
 
 /** SIRI vehicle positions (bbox optional: south,west,north,east). */
 app.get('/api/vehicles', async (req, res) => {
@@ -487,7 +546,25 @@ function rememberPlan(key, body) {
   planCache.set(key, { at: now, body });
 }
 
-app.post('/api/plan', (req, res) => {
+/** Live state of each ride in planned journeys (same shape as /api/trips/live). */
+function plannedRidesLive(journeys, dateInt, live) {
+  const midnightSec = israelMidnightMs(dateInt) / 1000;
+  const out = [];
+  const seen = new Set();
+  for (const j of journeys ?? []) {
+    for (const leg of j.legs ?? []) {
+      if (leg.mode !== 'transit' || leg.tripIndex == null) continue;
+      const at = midnightSec + leg.departure;
+      const key = `${leg.tripIndex}@${at}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(liveForPlannedTrip(store, live.trips, leg.tripIndex, at, live.nowMs));
+    }
+  }
+  return out;
+}
+
+app.post('/api/plan', safe(async (req, res) => {
   const { from, to, date, time } = req.body || {};
   // Same range as the Settings slider; an unbounded value makes every search crawl.
   const maxWalk = Math.min(3000, Math.max(300, Number(req.body?.maxWalk) || 1200));
@@ -528,6 +605,9 @@ app.post('/api/plan', (req, res) => {
   }
 
   const t0 = Date.now();
+  // Leaving now: plan around where the buses really are (late ones still catchable,
+  // early ones already gone). A chosen time or day keeps the plain timetable.
+  const live = !date && !time ? await liveNow(null, 1500) : null;
   let result = planner.plan({
     from: a,
     to: b,
@@ -535,6 +615,7 @@ app.post('/api/plan', (req, res) => {
     dow,
     secondsSinceMidnight: seconds,
     maxWalkM: Number(maxWalk) || 1200,
+    live,
   });
 
   // Depart-now only: if nothing left tonight, roll to tomorrow morning so the
@@ -567,13 +648,16 @@ app.post('/api/plan', (req, res) => {
 
   const body = {
     ...result,
+    // Live state of every planned ride, so the app shows live times at once (it keeps
+    // them fresh from /api/trips/live afterwards).
+    live: live && !usedNextDay ? plannedRidesLive(result.journeys, serviceDateInt, live) : [],
     nextDay: usedNextDay,
     serviceDate: serviceDateInt,
     query: { from: a, to: b, dateInt, seconds, dow, maxWalk: Number(maxWalk) || 1200 },
   };
   rememberPlan(cacheKey, body);
   res.json({ ...body, elapsedMs: Date.now() - t0 });
-});
+}));
 
 /** Forward geocoding proxy — avoids browser CORS with Nominatim. */
 // Forward geocoding. Nominatim first; Render's shared egress IP gets blocked or

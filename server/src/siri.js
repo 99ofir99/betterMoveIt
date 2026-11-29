@@ -17,6 +17,12 @@ let cache = { at: 0, vehicles: [], error: null };
 /** @type {Promise<void> | null} */
 let motInflight = null;
 
+/**
+ * True when the vehicle feed names each bus's timetable trip (Hasadna: scheduled start +
+ * distance along the route), so arrivals are computed per trip in liveTrips.js.
+ */
+export const tripLiveFeed = !MOT_KEY;
+
 export function siriConfigured() {
   return Boolean(MOT_KEY) || hasadnaConfigured();
 }

@@ -1,5 +1,6 @@
 /** Journey ranking strategies exposed in the results UI. */
 
+import { liveJourney } from './liveJourney';
 import type { Journey, TransitLeg } from '../types';
 import type { TransportPrefs } from './settings';
 import { modeFamilyForRoute, transportKeyForRoute } from './transportMode';
@@ -83,6 +84,18 @@ function transferDominated(extra: Journey, simpler: Journey): boolean {
  * Explicit modes keep pure arrival / walk / transfer sorts.
  */
 export function sortJourneys(journeys: Journey[], mode: SortMode): Journey[] {
+  // Rank on the times the rider will really see (a late bus arrives later), using what
+  // is known when the list is built; the planned journeys themselves are returned.
+  const planned = new Map<Journey, Journey>();
+  const views = journeys.map((j) => {
+    const view = liveJourney(j);
+    planned.set(view, j);
+    return view;
+  });
+  return sortViews(views, mode).map((v) => planned.get(v) ?? v);
+}
+
+function sortViews(journeys: Journey[], mode: SortMode): Journey[] {
   const copy = [...journeys];
   switch (mode) {
     case 'fastest':

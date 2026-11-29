@@ -94,6 +94,44 @@ export interface TransitLeg {
   nextDay?: boolean;
   /** ISO date (Israel) these clock times belong to, when known. */
   serviceDate?: string;
+  /**
+   * Set once live data was applied (lib/liveJourney.ts): `departure`, `arrival` and the
+   * stop times are then the expected ones, and the timetable ones are kept below.
+   */
+  live?: LegLive;
+  scheduledDeparture?: number;
+  scheduledArrival?: number;
+  /** Live times say the previous ride arrives too late to catch this one. */
+  connectionAtRisk?: boolean;
+}
+
+/** Live state of a planned ride (one delay for the whole trip). */
+export interface LegLive {
+  /** Seconds late (+) or early (−) against the timetable. */
+  delaySec: number;
+  confidence: ArrivalConfidence;
+  source: ArrivalSource;
+  /** The bus has already left the boarding stop. */
+  passed: boolean;
+  lastUpdated?: number;
+  vehicleId?: string;
+}
+
+/** `/api/trips/live` answer for one planned ride. */
+export interface TripLive {
+  trip: number;
+  /** Timetable time (epoch seconds) the trip leaves the boarding stop. */
+  at: number;
+  live: boolean;
+  passed?: boolean;
+  finished?: boolean;
+  delaySec?: number;
+  confidence?: ArrivalConfidence;
+  source?: ArrivalSource;
+  signalAgeSec?: number;
+  lastUpdated?: number;
+  vehicleId?: string;
+  offRoute?: boolean;
 }
 
 export type Leg = WalkLeg | TransitLeg;
@@ -118,6 +156,10 @@ export interface Journey {
   nextDay?: boolean;
   /** ISO date (Israel) these clock times belong to, when known. */
   serviceDate?: string;
+  /** Timetable values, kept when live delays were applied (lib/liveJourney.ts). */
+  scheduledDepartSeconds?: number;
+  scheduledArrivalSeconds?: number;
+  scheduledDurationSec?: number;
 }
 
 export interface PlanResponse {
@@ -129,6 +171,8 @@ export interface PlanResponse {
   nextDay?: boolean;
   /** Feed date (YYYYMMDD) the journeys' clock times belong to. */
   serviceDate?: number;
+  /** Live state of the planned rides at search time (seeds lib/tripLive). */
+  live?: TripLive[];
 }
 
 export interface SearchResult {
@@ -160,7 +204,10 @@ export type ArrivalSource = 'live' | 'schedule' | 'historical';
 
 export interface DepartureNext {
   minutes: number;
+  /** Expected clock time (timetable + live delay), seconds since midnight. */
   departure: number;
+  /** Timetable clock time. */
+  scheduled?: number;
   tripId: number;
   /**
    * True when a live vehicle GPS location backs this ETA

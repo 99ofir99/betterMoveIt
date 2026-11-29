@@ -3,6 +3,7 @@
  * build URLs themselves.
  */
 
+import { seedTripLive } from './tripLive';
 import type {
   HealthResponse,
   LatLon,
@@ -16,6 +17,7 @@ import type {
   ServiceAlert,
   StopDeparturesResponse,
   StopDetailResponse,
+  TripLive,
   Stop,
   VehiclesResponse,
   VehiclePosition,
@@ -163,6 +165,16 @@ export const api = {
   stopDepartures: (stopId: string, signal?: AbortSignal) =>
     getJson<StopDeparturesResponse>(`/api/stop/${encodeURIComponent(stopId)}/departures`, signal),
 
+  /** Live delay of planned rides; `keys` are `<tripIndex>@<epochSec at the boarding stop>`. */
+  tripsLive: async (keys: string[], signal?: AbortSignal): Promise<TripLive[]> => {
+    if (keys.length === 0) return [];
+    const data = await getJson<{ trips: TripLive[] }>(
+      `/api/trips/live?q=${encodeURIComponent(keys.join(','))}`,
+      signal
+    );
+    return data.trips ?? [];
+  },
+
   stopDetail: (stopId: string, signal?: AbortSignal) =>
     getJson<StopDetailResponse>(`/api/stop/${encodeURIComponent(stopId)}`, signal),
 
@@ -186,7 +198,10 @@ export const api = {
       signal,
     });
     if (!res.ok) throw new ApiError(res.status, '/api/plan');
-    return (await res.json()) as PlanResponse;
+    const body = (await res.json()) as PlanResponse;
+    // Live state of the planned rides: every screen reads it from the shared store.
+    seedTripLive(body.live);
+    return body;
   },
 
 

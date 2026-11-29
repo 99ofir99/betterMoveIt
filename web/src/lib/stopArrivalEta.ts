@@ -82,15 +82,17 @@ export function stopArrivalEta(
   nowSec = secondsSinceLocalMidnight(),
 ): StopArrivalEta {
   const day = dayOffsetOf(leg);
-  // Already on the way (or gone): the board no longer lists this bus, so use the timetable.
+  const tracked = leg.live != null && leg.live.confidence !== 'none';
+  // Already on the way (or gone): the stop's own time decides (live when the bus is
+  // tracked: `leg` then carries its delay; else the timetable).
   if (boarding.departed) {
     const passed = departureHasPassed(stopArrivalSec, nowSec, day);
-    const { minutes, nextDay } = minutesUntilDepart(stopArrivalSec, nowSec, day);
+    const { minutes, nextDay } = minutesUntilDepart(stopArrivalSec, nowSec, day ?? (leg.live ? 0 : null));
     return {
       minutes: passed ? 0 : minutes,
       clockSec: stopArrivalSec,
-      confidence: 'none',
-      source: 'schedule',
+      confidence: tracked ? leg.live!.confidence : 'none',
+      source: tracked ? 'live' : 'schedule',
       passed,
       nextDay,
     };
@@ -100,8 +102,9 @@ export function stopArrivalEta(
   const live = boarding.confidence != null && boarding.confidence !== 'none';
   return {
     minutes,
-    // Schedule: the timetable clock. Live: now + live minutes (shows the delay).
-    clockSec: live ? nowSec + minutes * 60 : stopArrivalSec,
+    // The stop's own clock when the ride's times already include the delay (or there
+    // is none); a board-only live ETA shows the delay as now + minutes.
+    clockSec: live && !leg.live ? nowSec + minutes * 60 : stopArrivalSec,
     confidence: boarding.confidence ?? (boarding.live ? 'high' : 'none'),
     source: boarding.source ?? (boarding.live ? 'live' : 'schedule'),
     passed: false,

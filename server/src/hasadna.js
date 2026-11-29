@@ -76,6 +76,19 @@ function mapRow(row, now) {
     bearing: row.bearing != null ? Number(row.bearing) : undefined,
     speed: row.velocity != null ? Number(row.velocity) : undefined,
     timestamp,
+    // Which timetable trip this is (see liveTrips.js): the ride's scheduled start and
+    // how far along the route the bus is.
+    ...rideFields(row),
+  };
+}
+
+function rideFields(row) {
+  const startAt = Date.parse(row.siri_ride__scheduled_start_time);
+  if (!Number.isFinite(startAt)) return {};
+  const dist = row.distance_from_journey_start;
+  return {
+    startAt,
+    ...(dist != null && Number.isFinite(Number(dist)) ? { distM: Number(dist) } : {}),
   };
 }
 
@@ -128,6 +141,8 @@ async function fetchSnapshots(ids) {
 
 /** Row count of the last complete snapshot, to spot one still being written. */
 let lastFullCount = 0;
+/** The snapshot now in the cache; `settled` once a re-download brought no new rows. */
+let loaded = { id: NaN, count: 0, settled: false };
 
 /**
  * Pull the newest national snapshot into cache (no bbox — filter locally).
@@ -143,7 +158,18 @@ async function refreshHasadna() {
     if (!Number.isFinite(latestId)) {
       rows = await getJson(listUrl({ limit: FETCH_LIMIT, order_by: 'siri_snapshot_id desc' }));
     } else {
+      // Hasadna writes one snapshot a minute. Once ours stopped growing there is nothing
+      // new to download (3+ MB each time) until the next snapshot id appears.
+      if (loaded.id === latestId && loaded.settled && cache.vehicles.length > 0) {
+        cache = { ...cache, at: Date.now(), error: null };
+        return;
+      }
       rows = await fetchSnapshots([latestId]);
+      loaded = {
+        id: latestId,
+        count: rows.length,
+        settled: loaded.id === latestId && rows.length <= loaded.count,
+      };
       if (rows.length < lastFullCount * 0.9) {
         const previous = await fetchSnapshots([latestId - 1]);
         // The previous minute is complete; track it so a quieter hour adapts.

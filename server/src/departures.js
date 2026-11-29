@@ -1,21 +1,39 @@
 /** Shared departure-board helpers over the GTFS store. */
 import { addDaysDateInt, DAY_SEC } from './store.js';
+import { LIVE_LOOKBACK_SEC, liveStopEta } from './liveTrips.js';
+
+/**
+ * Live prediction for one board entry, or undefined (use the timetable).
+ * @param {{ trips: Map<number, object>, nowMs: number } | null | undefined} live
+ */
+function liveEntry(store, live, trip, row, dateInt) {
+  if (!live) return undefined;
+  const lt = live.trips.get(trip);
+  if (!lt || lt.dateInt !== dateInt) return undefined;
+  return liveStopEta(store, lt, row, live.nowMs) ?? undefined;
+}
 
 /** Yesterday's trips with GTFS times past 24:00 still run until ~05:00. */
 const NIGHT_OVERFLOW_SEC = 6 * 3600;
 
-function collectDepartures(store, stopIdx, dateInt, dow, seconds, horizon, dayOffsetSec, out, dayIndex, perKey) {
+function collectDepartures(store, stopIdx, dateInt, dow, seconds, horizon, dayOffsetSec, out, dayIndex, perKey, live) {
   const day = dayIndex ?? store.ensureDayIndex(dateInt, dow);
   const absNow = seconds;
   const fromSec = Math.max(0, absNow - dayOffsetSec);
-  const start = store.lowerBoundDayStopTrip(day, stopIdx, fromSec);
+  // A late bus is still coming after its timetable time has passed: look back for those.
+  const start = store.lowerBoundDayStopTrip(day, stopIdx, live ? Math.max(0, fromSec - LIVE_LOOKBACK_SEC) : fromSec);
   const end = day.start[stopIdx + 1];
   for (let idx = start; idx < end; idx++) {
     const dep = store.dayStopTripDepAt(day, idx);
     const absDep = dep + dayOffsetSec;
-    if (absDep < absNow) continue;
     if (absDep > absNow + horizon) break;
     const trip = day.trips[idx];
+    const eta = liveEntry(store, live, trip, day.rows[idx], dateInt);
+    // Gone already (it may have run early), or untracked and past its time.
+    if (eta?.passed) continue;
+    if (absDep < absNow && !eta) continue;
+    const delaySec = eta ? eta.delaySec : 0;
+    const etaSec = eta ? Math.max(0, (eta.etaMs - live.nowMs) / 1000) : absDep - absNow;
     const routeIdx = store.tripRoute[trip];
     if (perKey) {
       // Long horizons (rest of the day) would list every trip of a busy stop; the board only
@@ -25,16 +43,19 @@ function collectDepartures(store, stopIdx, dateInt, dow, seconds, horizon, dayOf
       if (n >= PER_GROUP) continue;
       perKey.set(k, n + 1);
     }
+    // Clock-of-day for display; yesterday's 24:30 is today's 00:30.
+    const scheduled = dayOffsetSec < 0 ? absDep : dep;
     out.push({
       tripId: trip,
-      // Clock-of-day for display; yesterday's 24:30 is today's 00:30.
-      departure: dayOffsetSec < 0 ? absDep : dep,
-      minutes: Math.max(0, Math.round((absDep - absNow) / 60)),
+      departure: scheduled + delaySec,
+      scheduled,
+      minutes: Math.max(0, Math.round(etaSec / 60)),
       headsign: store.tripHeadsign[trip],
       route: store.routeObject(routeIdx),
       direction: store.tripDirection[trip],
       live: false,
       nextDay: dayOffsetSec > 0,
+      ...(eta ? eta.fields : {}),
     });
     if (!perKey && out.length > 500) break;
   }
@@ -43,7 +64,11 @@ function collectDepartures(store, stopIdx, dateInt, dow, seconds, horizon, dayOf
 /** Departures kept per line+destination on a board. */
 const PER_GROUP = 3;
 
-export function departuresAtStop(store, stopIdx, { dateInt, seconds, dow }, horizon = 7200, maxGroups = 40) {
+/**
+ * @param {{ trips: Map<number, object>, nowMs: number } | null} [live] trip-exact live data
+ *   (liveTrips.js). Only valid when `seconds` is the real current time.
+ */
+export function departuresAtStop(store, stopIdx, { dateInt, seconds, dow }, horizon = 7200, maxGroups = 40, live = null) {
   const out = [];
   const perKey = new Map();
   // After midnight: yesterday's late trips (24:xx, 25:xx…) are still running.
@@ -51,13 +76,13 @@ export function departuresAtStop(store, stopIdx, { dateInt, seconds, dow }, hori
     const prevDate = addDaysDateInt(dateInt, -1);
     const prevDow = (dow + 6) % 7;
     const night = store.ensureOverflowIndex(prevDate, prevDow);
-    collectDepartures(store, stopIdx, prevDate, prevDow, seconds, horizon, -DAY_SEC, out, night, perKey);
+    collectDepartures(store, stopIdx, prevDate, prevDow, seconds, horizon, -DAY_SEC, out, night, perKey, live);
   }
   // Today from "now" through the end of today's service (incl. 24:xx/25:xx trips). A short
   // horizon hid tonight's buses behind tomorrow morning's peek: on Shabbat afternoon the
   // board said "tomorrow 05:05" though the line runs again at 19:30 after Shabbat ends.
   const restOfServiceDay = Math.max(horizon, DAY_SEC + NIGHT_OVERFLOW_SEC - seconds);
-  collectDepartures(store, stopIdx, dateInt, dow, seconds, restOfServiceDay, 0, out, undefined, perKey);
+  collectDepartures(store, stopIdx, dateInt, dow, seconds, restOfServiceDay, 0, out, undefined, perKey, live);
   // Always peek tomorrow morning so late-night UIs still show the next bus.
   const nextDate = addDaysDateInt(dateInt, 1);
   const nextDow = (dow + 1) % 7;
@@ -87,21 +112,25 @@ export function departuresAtStop(store, stopIdx, { dateInt, seconds, dow }, hori
       byKey.set(k, g);
       grouped.push(g);
     }
-    if (g.next.length < PER_GROUP) g.next.push({ minutes: d.minutes, departure: d.departure, tripId: d.tripId });
+    if (g.next.length < PER_GROUP) {
+      const { headsign: _h, route: _r, direction: _d, nextDay: _n, ...entry } = d;
+      g.next.push(entry);
+      if (g.next.length === 1 && entry.live) g.live = g.siri = true;
+    }
   }
   grouped.sort((a, b) => (a.next[0]?.minutes ?? 1e9) - (b.next[0]?.minutes ?? 1e9));
   return { departures: grouped.slice(0, maxGroups), rawCount: out.length };
 }
 
 /** Next few departures of a specific route at a stop (rolls into tomorrow if needed). */
-export function nextForRouteAtStop(store, stopIdx, routeIdx, clock, limit = 5, direction) {
+export function nextForRouteAtStop(store, stopIdx, routeIdx, clock, limit = 5, direction, live = null) {
   const { dateInt, seconds, dow } = clock;
   const out = [];
   const dirFilter = direction !== undefined && Number.isFinite(Number(direction)) ? Number(direction) : null;
 
   const collect = (dInt, dDow, fromSec, dayOffsetSec, dayIndex) => {
     const day = dayIndex ?? store.ensureDayIndex(dInt, dDow);
-    const start = store.lowerBoundDayStopTrip(day, stopIdx, fromSec);
+    const start = store.lowerBoundDayStopTrip(day, stopIdx, live ? Math.max(0, fromSec - LIVE_LOOKBACK_SEC) : fromSec);
     const end = day.start[stopIdx + 1];
     let found = 0;
     for (let idx = start; idx < end; idx++) {
@@ -109,13 +138,20 @@ export function nextForRouteAtStop(store, stopIdx, routeIdx, clock, limit = 5, d
       if (store.tripRoute[trip] !== routeIdx) continue;
       if (dirFilter !== null && store.tripDirection[trip] !== dirFilter) continue;
       const dep = store.dayStopTripDepAt(day, idx);
-      if (dep < fromSec) continue;
+      const eta = liveEntry(store, live, trip, day.rows[idx], dInt);
+      if (eta?.passed) continue;
+      if (dep < fromSec && !eta) continue;
+      const delaySec = eta ? eta.delaySec : 0;
+      const etaSec = eta ? Math.max(0, (eta.etaMs - live.nowMs) / 1000) : dep + dayOffsetSec - seconds;
+      const scheduled = dayOffsetSec < 0 ? dep + dayOffsetSec : dep;
       out.push({
-        departure: dayOffsetSec < 0 ? dep + dayOffsetSec : dep,
-        minutes: Math.max(0, Math.round((dep + dayOffsetSec - seconds) / 60)),
+        departure: scheduled + delaySec,
+        scheduled,
+        minutes: Math.max(0, Math.round(etaSec / 60)),
         headsign: store.tripHeadsign[trip],
         tripId: trip,
         nextDay: dayOffsetSec > 0,
+        ...(eta ? eta.fields : {}),
       });
       if (++found >= limit) break;
     }

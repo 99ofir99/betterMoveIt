@@ -132,6 +132,9 @@ export function journeyHasDeparted(journey: Journey, nowSec = secondsSinceLocalM
   const day = dayOffsetOf(journey);
   if (day == null && journey.nextDay) return false;
   const ride = journey.legs.find((l): l is TransitLeg => l.mode === 'transit');
+  // A tracked bus has left when it really left the stop: a late one is still coming
+  // after its timetable time, an early one is gone before it.
+  if (ride?.live) return ride.live.passed;
   const at = ride ? ride.departure : journey.departSeconds + WALK_STALE_SEC;
   return departureHasPassed(at, nowSec, day);
 }

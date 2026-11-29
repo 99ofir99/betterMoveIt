@@ -10,6 +10,8 @@ import type {
   RouteInfo,
   TransitLeg,
 } from '../types';
+import { minutesUntilDepart, secondsSinceLocalMidnight } from './format';
+import { dayOffsetOf, departureHasPassed } from './journeyStale';
 
 export interface LeaveEtaEntry {
   minutes: number;
@@ -20,6 +22,38 @@ export interface LeaveEtaEntry {
   nextDay?: boolean;
   /** The planned bus has already left (shown as "Departed", never "now"). */
   departed?: boolean;
+  /** Live delay of the ride, seconds (already included in `departure` / `minutes`). */
+  delaySec?: number;
+}
+
+/** Boarding ETA of a ride whose live delay (if any) is already applied to its times. */
+export function legBoardingEta(leg: TransitLeg, nowSec = secondsSinceLocalMidnight()): LeaveEtaEntry {
+  const day = dayOffsetOf(leg);
+  const live = leg.live;
+  const tracked = live != null && live.confidence !== 'none';
+  // Live: gone once the bus has left the stop. Timetable: once its time has passed.
+  const departed = live ? live.passed : departureHasPassed(leg.departure, nowSec, day);
+  if (departed) {
+    return {
+      minutes: 0,
+      departure: leg.departure,
+      live: false,
+      confidence: 'none',
+      source: 'schedule',
+      departed: true,
+      delaySec: live?.delaySec,
+    };
+  }
+  const { minutes, nextDay } = minutesUntilDepart(leg.departure, nowSec, day ?? (live ? 0 : null));
+  return {
+    minutes,
+    departure: leg.departure,
+    live: tracked,
+    confidence: live?.confidence ?? 'none',
+    source: live?.source ?? 'schedule',
+    nextDay,
+    delaySec: live?.delaySec,
+  };
 }
 
 /** Match a departure group to planned / alternative routes. */
@@ -71,6 +105,34 @@ export function leaveEtasFromBoard(
   }
   entries.sort((a, b) => a.minutes - b.minutes || a.departure - b.departure);
   return entries.slice(0, limit);
+}
+
+/**
+ * Buses of the planned line(s) that come after the planned trip at its boarding stop
+ * ("Leaves 4 min, 16 min, 31 min": the planned bus, then these).
+ */
+export function busesAfterPlanned(
+  groups: DepartureGroup[],
+  routes: RouteInfo[],
+  plannedTrip: number | undefined,
+  limit = 2
+): LeaveEtaEntry[] {
+  const entries: LeaveEtaEntry[] = [];
+  for (const g of groups) {
+    if (!groupMatchesRoutes(g, routes)) continue;
+    for (const n of g.next) {
+      if (plannedTrip != null && n.tripId === plannedTrip) continue;
+      entries.push({
+        minutes: n.minutes,
+        departure: n.departure,
+        live: Boolean(n.live),
+        confidence: n.confidence,
+        source: n.source,
+      });
+    }
+  }
+  entries.sort((a, b) => a.minutes - b.minutes || a.departure - b.departure);
+  return entries.slice(0, limit + 3);
 }
 
 /**

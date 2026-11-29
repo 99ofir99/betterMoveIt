@@ -28,6 +28,8 @@ import {
 } from './tripSession';
 import { t } from './i18n';
 import { secondsSinceLocalMidnight } from './format';
+import { journeyLiveKeys, liveJourney } from './liveJourney';
+import { useTripLiveVersion, useWatchTripLive } from './tripLive';
 
 const ALERTS_STORAGE_KEY = 'bmi_trip_alerts_enabled';
 
@@ -112,6 +114,11 @@ export function useActiveTrip(
   // Keep screen awake while navigating.
   useWakeLock(journey !== null);
 
+  // Tracked buses of this trip: guidance and every time on screen follow their live
+  // delay (a late bus is still "wait", not "on board", after its timetable time).
+  useWatchTripLive(journeyLiveKeys(journey));
+  useTripLiveVersion();
+
   // Mutable refs let the interval callback read the latest values without
   // stale closures while keeping the effect deps list minimal.
   const locationRef = useRef<LatLon | null>(null);
@@ -171,8 +178,9 @@ export function useActiveTrip(
     if (!journey) return;
 
     const tick = () => {
-      const j = journeyRef.current;
-      if (!j) return;
+      const planned = journeyRef.current;
+      if (!planned) return;
+      const j = liveJourney(planned);
       const nowSec = nowInSeconds();
       const pos = locationRef.current;
       const boarded = detectBoarded(j, legIndexRef.current, pos);
@@ -222,10 +230,12 @@ export function useActiveTrip(
   );
 
   const startTrip = useCallback((
-    j: Journey,
+    planned: Journey,
     alts?: RouteInfo[][],
     members?: Journey[],
   ) => {
+    // Stored as planned (timetable); live delays are applied on top each tick.
+    const j = liveJourney(planned);
     const nowSec = nowInSeconds();
     const pos = locationRef.current;
     boardedRef.current = null;
@@ -233,9 +243,9 @@ export function useActiveTrip(
     const boarded = detectBoarded(j, 0, pos);
     const { legIndex: startLeg, phase: startPhase } = resolveActiveLeg(j, 0, pos, nowSec, boarded);
     const prog = computeLegProgress(j, startLeg, pos, nowSec);
-    const memberList = members && members.length > 0 ? members : [j];
+    const memberList = members && members.length > 0 ? members : [planned];
     startedAtRef.current = Date.now();
-    setJourney(j);
+    setJourney(planned);
     setLegIndex(startLeg);
     setPhase(startPhase);
     setProgress(prog);
@@ -243,7 +253,7 @@ export function useActiveTrip(
     setTransitAlternatives(alts);
     setCorridorMembers(memberList);
     setMinimizedState(false);
-    persist(j, alts, memberList, false, alertsEnabled);
+    persist(planned, alts, memberList, false, alertsEnabled);
   }, [alertsEnabled, detectBoarded, persist]);
 
   const selectCorridorLine = useCallback((transitOrdinal: number, route: RouteInfo) => {
@@ -300,6 +310,7 @@ export function useActiveTrip(
     tripActive && journey
       ? {
           journey,
+          liveJourney: liveJourney(journey),
           phase,
           legIndex,
           progress,

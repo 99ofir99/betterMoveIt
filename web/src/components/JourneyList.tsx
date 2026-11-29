@@ -9,18 +9,15 @@ import {
   formatDuration,
   formatDurationMins,
   formatLeaveEntries,
-  minutesUntilDepart,
 } from '../lib/format';
 import { lineDisplayColor } from '../lib/lineColor';
-import {
-  leaveEtasFromBoard,
-  PLANNED_TRIP_SLACK_MIN,
-  type LeaveEtaEntry,
-} from '../lib/boardingEta';
+import { busesAfterPlanned, legBoardingEta, type LeaveEtaEntry } from '../lib/boardingEta';
+import { useClockTick } from '../lib/useClockTick';
 import { isHeavyRailRoute, transitDestinationLabel } from '../lib/railLabel';
 import { api } from '../lib/api';
 import { previewLegs } from '../lib/previewLegs';
-import { dayOffsetOf, journeyDayLabel } from '../lib/journeyStale';
+import { journeyDayLabel } from '../lib/journeyStale';
+import { useLiveJourney } from '../lib/liveJourney';
 import { BundledLineBadge } from './common/BundledLineBadge';
 import { SwipeRail } from './common/SwipeRail';
 import { ChevronRightIcon, WalkIcon } from './icons';
@@ -28,51 +25,82 @@ import { ArrivalStatusIcon } from './shared/ArrivalEta';
 import { TripStartBar } from './trip/TripStartBar';
 import { TripTips } from './results/TripTips';
 import type { JourneyDetailProps, JourneyListProps } from './types';
+import type { TripInsightLabel } from '../lib/types';
 import { t, tn, seqArrow } from '../lib/i18n';
 
 export function JourneyList({ journeys, selected, flash, onSelect, departNow, insights }: JourneyListProps) {
   return (
     <ul className="journey-list" role="listbox" aria-label={t("Journey options")}>
-      {journeys.map((card, i) => {
-        const j = card.journey;
-        return (
-          <li key={`${j.departSeconds}-${i}`}>
-            <button
-              type="button"
-              role="option"
-              aria-selected={i === selected}
-              data-journey-index={i}
-              className={`journey-card ${i === selected ? 'is-selected' : ''} ${i === flash ? 'is-flash' : ''}`}
-              onClick={() => onSelect(i)}
-            >
-              <div className="journey-card__layout">
-                <div className="journey-card__left">
-                  <div className="journey-card__duration-big">{formatDurationMins(j.durationSec)}</div>
-                  {journeyDayLabel(j) ? (
-                    <div className="journey-card__day">{journeyDayLabel(j)}</div>
-                  ) : null}
-                  <div className="journey-card__times">
-                    <span className="journey-card__clock">{formatClock12h(j.departSeconds)}</span>
-                    <span className="journey-card__times-rail" aria-hidden="true" />
-                    <span className="journey-card__clock journey-card__clock--arrive">{formatClock12h(j.arrivalSeconds)}</span>
-                  </div>
-                </div>
-
-                <div className="journey-card__main">
-                  <ClampedRouteSequence journey={j} transitAlternatives={card.transitAlternatives} />
-                  <JourneyCardFooter
-                    journey={j}
-                    departNow={departNow}
-                    firstTransitAlts={card.transitAlternatives[0]}
-                  />
-                  <TripTips labels={insights?.get(i) ?? []} />
-                </div>
-              </div>
-            </button>
-          </li>
-        );
-      })}
+      {journeys.map((card, i) => (
+        <li key={`${card.journey.departSeconds}-${i}`}>
+          <JourneyCard
+            card={card}
+            index={i}
+            selected={i === selected}
+            flash={i === flash}
+            onSelect={onSelect}
+            departNow={departNow}
+            tips={insights?.get(i) ?? []}
+          />
+        </li>
+      ))}
     </ul>
+  );
+}
+
+function JourneyCard({
+  card,
+  index,
+  selected,
+  flash,
+  onSelect,
+  departNow,
+  tips,
+}: {
+  card: JourneyListProps['journeys'][number];
+  index: number;
+  selected: boolean;
+  flash: boolean;
+  onSelect: (i: number) => void;
+  departNow?: boolean;
+  tips: readonly TripInsightLabel[];
+}) {
+  // Times as the trip is expected to run now (tracked buses carry their delay), so the
+  // card agrees with "Leaves in" below it and with the route details.
+  const j = useLiveJourney(card.journey);
+  return (
+    <button
+      type="button"
+      role="option"
+      aria-selected={selected}
+      data-journey-index={index}
+      className={`journey-card ${selected ? 'is-selected' : ''} ${flash ? 'is-flash' : ''}`}
+      onClick={() => onSelect(index)}
+    >
+      <div className="journey-card__layout">
+        <div className="journey-card__left">
+          <div className="journey-card__duration-big">{formatDurationMins(j.durationSec)}</div>
+          {journeyDayLabel(j) ? (
+            <div className="journey-card__day">{journeyDayLabel(j)}</div>
+          ) : null}
+          <div className="journey-card__times">
+            <span className="journey-card__clock">{formatClock12h(j.departSeconds)}</span>
+            <span className="journey-card__times-rail" aria-hidden="true" />
+            <span className="journey-card__clock journey-card__clock--arrive">{formatClock12h(j.arrivalSeconds)}</span>
+          </div>
+        </div>
+
+        <div className="journey-card__main">
+          <ClampedRouteSequence journey={j} transitAlternatives={card.transitAlternatives} />
+          <JourneyCardFooter
+            journey={j}
+            departNow={departNow}
+            firstTransitAlts={card.transitAlternatives[0]}
+          />
+          <TripTips labels={tips} />
+        </div>
+      </div>
+    </button>
   );
 }
 
@@ -148,15 +176,19 @@ function JourneyCardFooter({
   firstTransitAlts?: RouteInfo[];
 }) {
   const firstTransit = journey.legs.find((l): l is TransitLeg => l.mode === 'transit');
-  const [etas, setEtas] = useState<LeaveEtaEntry[]>([]);
+  /** Buses of the same line(s) after the planned one, from the boarding stop's board. */
+  const [later, setLater] = useState<LeaveEtaEntry[]>([]);
+  // The planned bus counts down from the clock between board refreshes.
+  useClockTick();
 
   // Stable key: sorted alt names so the effect only re-runs when alternatives actually change.
   const altNamesKey = firstTransitAlts?.map((r) => r.shortName || r.displayName).sort().join(',');
+  const plannedTrip = firstTransit?.tripIndex;
 
   useEffect(() => {
-    // Live leave-times only when planning "Depart now" (board rolls into tomorrow).
+    // Following buses only when planning "Depart now" (the board is always from now).
     if (!departNow || !firstTransit?.from.stopId) {
-      setEtas([]);
+      setLater([]);
       return;
     }
     const stopId = firstTransit.from.stopId;
@@ -168,52 +200,10 @@ function JourneyCardFooter({
         .stopDepartures(stopId, ctrl.signal)
         .then((board) => {
           if (ctrl.signal.aborted) return;
-          // Only buses from the planned trip on: earlier ones belong to another card.
-          const planned = minutesUntilDepart(
-            firstTransit.departure,
-            undefined,
-            dayOffsetOf(journey)
-          );
-          const minMinutes = planned.nextDay
-            ? 0
-            : Math.max(0, planned.minutes - PLANNED_TRIP_SLACK_MIN);
-          const fromBoard = leaveEtasFromBoard(
-            board.departures,
-            altRoutes,
-            3,
-            minMinutes,
-            firstTransit.tripIndex
-          );
-          if (fromBoard.length > 0) {
-            setEtas(fromBoard);
-            return;
-          }
-          // Schedule fallback from plan clock.
-          const { minutes, nextDay } = minutesUntilDepart(journey.departSeconds, undefined, dayOffsetOf(journey));
-          setEtas([
-            {
-              minutes,
-              departure: journey.departSeconds,
-              live: false,
-              confidence: 'none',
-              source: 'schedule',
-              nextDay,
-            },
-          ]);
+          setLater(busesAfterPlanned(board.departures, altRoutes, plannedTrip, 2));
         })
         .catch(() => {
-          if (ctrl.signal.aborted) return;
-          const { minutes, nextDay } = minutesUntilDepart(journey.departSeconds, undefined, dayOffsetOf(journey));
-          setEtas([
-            {
-              minutes,
-              departure: journey.departSeconds,
-              live: false,
-              confidence: 'none',
-              source: 'schedule',
-              nextDay,
-            },
-          ]);
+          if (!ctrl.signal.aborted) setLater([]);
         });
     };
     poll();
@@ -223,42 +213,34 @@ function JourneyCardFooter({
       ctrl.abort();
       window.clearInterval(id);
     };
-  }, [
-    departNow,
-    firstTransit?.from.stopId,
-    altNamesKey,
-    journey.departSeconds,
-  ]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [departNow, firstTransit?.from.stopId, altNamesKey, plannedTrip]);
 
   if (!firstTransit) return null;
 
   const stop = firstTransit.fromName || t('the stop');
 
-  // Leave-at / arrive-by: fixed planned clock, not live board vs wall-clock.
+  // Leave-at / arrive-by: the planned bus's own clock at the stop.
   if (!departNow) {
     return (
       <p className="journey-card__footer">
-        {t('Departs {time} from {stop}', { time: formatClock12h(journey.departSeconds), stop })}
+        {t('Departs {time} from {stop}', { time: formatClock12h(firstTransit.departure), stop })}
       </p>
     );
   }
 
-  const entries =
-    etas.length > 0
-      ? etas
-      : [
-          (() => {
-            const { minutes, nextDay } = minutesUntilDepart(journey.departSeconds, undefined, dayOffsetOf(journey));
-            return {
-              minutes,
-              departure: journey.departSeconds,
-              live: false,
-              confidence: 'none' as const,
-              source: 'schedule' as const,
-              nextDay,
-            };
-          })(),
-        ];
+  // The planned bus first: the same time the card and the route details show for it
+  // (timetable + live delay). Then the buses after it.
+  const planned = legBoardingEta(firstTransit);
+  const following = later.filter((e) => planned.departed || e.minutes >= planned.minutes);
+  const entries = planned.departed ? following : [planned, ...following].slice(0, 3);
+  if (entries.length === 0) {
+    return (
+      <p className="journey-card__footer">
+        {t('Departed')} · {t('from {stop}', { stop })}
+      </p>
+    );
+  }
   const leaveLabel = formatLeaveEntries(entries);
   const nextDay = Boolean(entries[0]?.nextDay);
   const best = entries.find((e) => e.live) ?? entries[0];

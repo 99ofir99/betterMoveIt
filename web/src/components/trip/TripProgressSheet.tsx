@@ -60,7 +60,7 @@ function WalkStage({
 }
 
 export function TripProgressSheet({
-  state,
+  state: plannedState,
   onEnd,
   onBack,
   onToggleLiveBuses,
@@ -70,6 +70,12 @@ export function TripProgressSheet({
   onToggleAlerts,
   onSelectCorridorLine,
 }: TripProgressSheetProps) {
+  // Every time on this screen comes from the trip as it runs now (live delays applied).
+  const live = plannedState.liveJourney ?? plannedState.journey;
+  const state = useMemo(
+    () => (live === plannedState.journey ? plannedState : { ...plannedState, journey: live }),
+    [plannedState, live],
+  );
   const { journey, phase, legIndex, gpsAllowed, alertsEnabled, transitAlternatives } = state;
   const { legs } = journey;
   const isDone = phase === 'done';
@@ -156,7 +162,19 @@ export function TripProgressSheet({
 
   const liveWaitCountdownSec = (() => {
     if (phase !== 'waiting') return state.nextAction.countdownSec;
-    const soonest = waitOptions[0]?.next?.[0];
+    const active = legs[legIndex];
+    if (!active || active.mode !== 'transit') return state.nextAction.countdownSec;
+    let transitIdx = 0;
+    for (let i = 0; i < legIndex; i++) {
+      if (legs[i]?.mode === 'transit') transitIdx++;
+    }
+    const alts = transitAlternatives?.[transitIdx];
+    const lines = alts && alts.length > 0 ? alts : [active.route];
+    // The soonest bus of the line(s) being waited for. The board also lists the stop's
+    // other lines (sorted soonest first), and the strip said "Wait for 240 · now" when
+    // another line was at the stop.
+    const soonest = waitOptions.find((g) => lines.some((r) => sameCorridorRoute(g.route, r)))
+      ?.next?.[0];
     if (soonest && Number.isFinite(soonest.minutes)) {
       return Math.max(0, soonest.minutes * 60);
     }

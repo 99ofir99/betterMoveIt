@@ -11,13 +11,14 @@ import { RouteSequence } from './RouteSequence';
 import { ShiftStrip } from './ShiftStrip';
 import type { DirectionsSheetProps } from './types';
 import { dayOffsetOf, departureDayLabel, journeyDayLabel } from '../../lib/journeyStale';
+import { useLiveJourney } from '../../lib/liveJourney';
 
 function formatFare(fareIls: number | undefined): string | undefined {
   return fareIls != null && Number.isFinite(fareIls) ? `₪${fareIls.toFixed(2)}` : undefined;
 }
 
 export function DirectionsSheet({
-  journey,
+  journey: plannedJourney,
   transitAlternatives,
   departNow = false,
   onEarlier,
@@ -32,6 +33,9 @@ export function DirectionsSheet({
   onFavorite,
 }: DirectionsSheetProps) {
   const [saved, setSaved] = useState(false);
+  // The trip as it is expected to run now: tracked buses move every time of their ride
+  // (boarding, stops, getting off, the arrival on top) by the same live delay.
+  const journey = useLiveJourney(plannedJourney);
   const departDay = journeyDayLabel(journey);
   const arrivalDay = departureDayLabel(journey.arrivalSeconds, dayOffsetOf(journey));
 

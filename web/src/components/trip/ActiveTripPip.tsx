@@ -167,7 +167,8 @@ export function ActiveTripPip({ state, onExpand, onClose }: ActiveTripPipProps) 
 
   const nowSec = secondsSinceLocalMidnight();
   const pip = buildPipContent(
-    state.journey,
+    // As the trip runs now (live delays), so the bubble agrees with the full screen.
+    state.liveJourney ?? state.journey,
     state.legIndex,
     state.phase,
     nowSec,

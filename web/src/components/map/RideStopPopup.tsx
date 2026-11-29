@@ -7,7 +7,8 @@
 import { useEffect, useState } from 'react';
 import type { TransitLeg } from '../../types';
 import { useTransitLegEta } from '../directions/useTransitLegEta';
-import { stopArrivalEta, type RideStop } from '../../lib/stopArrivalEta';
+import { rideStops, stopArrivalEta, type RideStop } from '../../lib/stopArrivalEta';
+import { useLiveLeg } from '../../lib/liveJourney';
 import { accuracyCaption, confidenceClass, formatEtaLabel } from '../../lib/arrivalAccuracy';
 import { formatClock12h } from '../../lib/format';
 import { lineDisplayColor } from '../../lib/lineColor';
@@ -27,14 +28,18 @@ export function RideStopPopup({
   onClose: () => void;
   onOpenStop?: () => void;
 }) {
-  const boarding = useTransitLegEta(leg);
+  // The ride as it runs now: every stop time already carries the bus's live delay.
+  const liveLeg = useLiveLeg(leg);
+  const boarding = useTransitLegEta(liveLeg);
   // Re-read the clock every 20 s so "4 min" counts down between board polls.
   const [, setTick] = useState(0);
   useEffect(() => {
     const id = window.setInterval(() => setTick((n) => n + 1), 20_000);
     return () => window.clearInterval(id);
   }, []);
-  const eta = stopArrivalEta(leg, stop.arrival, boarding);
+  const liveStop =
+    rideStops(liveLeg).find((x) => x.id === stop.id && x.kind === stop.kind) ?? stop;
+  const eta = stopArrivalEta(liveLeg, liveStop.arrival, boarding);
   const clock = formatClock12h(eta.clockSec % 86400);
   const bg = lineDisplayColor(leg.route);
   const tag: StopPopupTag = eta.passed
