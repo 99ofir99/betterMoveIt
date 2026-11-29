@@ -668,7 +668,7 @@ export class JourneyPlanner {
     // Live view (see plan()): per-trip delay and distance driven, or null.
     const liveDelay = useDay && live ? live.delay : null;
     const liveDist = liveDelay ? live.dist : null;
-    const lateLookback = liveDelay ? live.maxLateSec : 0;
+    const lateAt = liveDelay ? live.lateAt : null;
 
     // Round 0: walk from the origin to the first stops.
     const reach0 = [];
@@ -754,42 +754,12 @@ export class JourneyPlanner {
         const boardTime = best[stop];
         if (boardTime === INF) continue;
 
-        let start;
-        let end;
-        if (useDay) {
-          // A late bus is still coming after its timetable time: look back for those.
-          start = s.lowerBoundDayStopTrip(day, stop, lateLookback ? Math.max(0, boardTime - lateLookback) : boardTime);
-          end = dayStart[stop + 1];
-        } else {
-          start = s.lowerBoundStopTrip(stop, boardTime);
-          end = s.stopTripStart[stop + 1];
-        }
-
-        for (let idx = start; idx < end; idx++) {
-          const dep = useDay ? s.dayStopTripDepAt(day, idx) : s.stopTripDepAt(idx);
-          if (dep >= boardDepCap) break;
-          const trip = useDay ? dayTrips[idx] : s.stopTripTrip[idx];
-          if (banned && banned.has(s.tripRoute[trip])) continue;
-          if (!useDay && activeService && !activeService[s.tripService[trip]]) continue;
-
-          const row = useDay ? dayRows[idx] : s.stopTripRow[idx];
-          // Seconds a tracked bus runs late; what it reaches is reached that much later.
-          let late = 0;
-          if (liveDelay) {
-            const d = liveDelay[trip];
-            if (d === NO_LIVE) {
-              if (dep < boardTime) continue;
-            } else {
-              // Gone before the rider can be at the stop (early bus), or already past it.
-              if (dep + d < boardTime) continue;
-              if (liveDist[trip] > s.stDist[row] + AT_STOP_M) continue;
-              if (d > 0) late = d;
-            }
-          }
-          if (boardGenBuf[trip] === boardGen && boardRowBuf[trip] <= row) continue;
+        // Ride `trip` from stop row `row` (it leaves there at timetable time `dep`, running
+        // `late` seconds behind) and improve every stop after it.
+        const rideFrom = (trip, row, dep, late) => {
+          if (boardGenBuf[trip] === boardGen && boardRowBuf[trip] <= row) return;
           boardGenBuf[trip] = boardGen;
           boardRowBuf[trip] = row;
-
           const tEnd = s.tripStopStart[trip + 1];
           for (let r = row + 1; r < tEnd; r++) {
             const arr = s.stArrival[r] + late;
@@ -811,6 +781,53 @@ export class JourneyPlanner {
               improved.push(ds);
             }
           }
+        };
+
+        // Late buses whose timetable time here has passed but which are still coming.
+        const lateHere = lateAt?.get(stop);
+        if (lateHere) {
+          for (let i = 0; i < lateHere.length; i += 2) {
+            const trip = lateHere[i];
+            const row = lateHere[i + 1];
+            const dep = s.stDeparture[row];
+            const d = liveDelay[trip];
+            if (dep >= boardTime || dep + d < boardTime) continue; // on the normal scan / gone
+            if (dep >= boardDepCap) continue;
+            if (banned && banned.has(s.tripRoute[trip])) continue;
+            rideFrom(trip, row, dep, d);
+          }
+        }
+
+        let start;
+        let end;
+        if (useDay) {
+          start = s.lowerBoundDayStopTrip(day, stop, boardTime);
+          end = dayStart[stop + 1];
+        } else {
+          start = s.lowerBoundStopTrip(stop, boardTime);
+          end = s.stopTripStart[stop + 1];
+        }
+
+        for (let idx = start; idx < end; idx++) {
+          const dep = useDay ? s.dayStopTripDepAt(day, idx) : s.stopTripDepAt(idx);
+          if (dep >= boardDepCap) break;
+          const trip = useDay ? dayTrips[idx] : s.stopTripTrip[idx];
+          if (banned && banned.has(s.tripRoute[trip])) continue;
+          if (!useDay && activeService && !activeService[s.tripService[trip]]) continue;
+
+          const row = useDay ? dayRows[idx] : s.stopTripRow[idx];
+          // Seconds a tracked bus runs late; what it reaches is reached that much later.
+          let late = 0;
+          if (liveDelay) {
+            const d = liveDelay[trip];
+            if (d !== NO_LIVE) {
+              // Gone before the rider can be at the stop (early bus), or already past it.
+              if (dep + d < boardTime) continue;
+              if (liveDist[trip] > s.stDist[row] + AT_STOP_M) continue;
+              if (d > 0) late = d;
+            }
+          }
+          rideFrom(trip, row, dep, late);
         }
       }
 

@@ -385,15 +385,16 @@ export function liveForPlannedTrip(store, liveTrips, trip, boardAtSec, nowMs) {
 
 /** "No live data" marker in {@link planLiveArrays}' delay table. */
 export const NO_LIVE = -0x80000000;
-/** The planner looks at most this far back for late buses that can still be caught. */
-const PLAN_MAX_LATE_SEC = 20 * 60;
 const planCache = new WeakMap();
 
 /**
- * Live data in the shape the route planner's inner loop wants: per trip index, the delay
- * (or NO_LIVE) and the distance already driven, for rides of one service day.
+ * Live data in the shape the route planner's inner loop wants, for rides of one service
+ * day: per trip index the delay (or NO_LIVE) and the distance already driven, and per stop
+ * the late buses that have not reached it yet (`lateAt`: stop → [trip, row, trip, row, …]).
+ * The planner finds on-time buses by their timetable time as always; `lateAt` hands it the
+ * ones whose timetable time has passed but which are still coming.
  * @param {{ trips: Map<number, LiveTrip>, nowMs: number } | null | undefined} live
- * @returns {{ delay: Int32Array, dist: Float32Array, maxLateSec: number } | null}
+ * @returns {{ delay: Int32Array, dist: Float32Array, lateAt: Map<number, number[]> } | null}
  */
 export function planLiveArrays(store, live, dateInt) {
   if (!live?.trips?.size) return null;
@@ -402,17 +403,25 @@ export function planLiveArrays(store, live, dateInt) {
   if (perDay.has(dateInt)) return perDay.get(dateInt);
   const delay = new Int32Array(store.tripCount).fill(NO_LIVE);
   const dist = new Float32Array(store.tripCount);
-  let maxLate = 0;
+  const lateAt = new Map();
   let any = false;
   for (const lt of live.trips.values()) {
     if (lt.dateInt !== dateInt) continue;
     if (!((live.nowMs - lt.recordedAt) / 1000 <= GPS_LOW_SEC)) continue;
     delay[lt.trip] = lt.delaySec;
     dist[lt.trip] = lt.finished ? Infinity : lt.distM;
-    if (lt.delaySec > maxLate) maxLate = lt.delaySec;
     any = true;
+    if (lt.delaySec <= 0 || lt.finished) continue;
+    const end = store.tripStopStart[lt.trip + 1] - 1; // nobody boards at the last stop
+    for (let row = store.tripStopStart[lt.trip]; row < end; row++) {
+      if (lt.distM > store.stDist[row] + AT_STOP_M) continue;
+      const stop = store.stStopIdx[row];
+      let list = lateAt.get(stop);
+      if (!list) lateAt.set(stop, (list = []));
+      list.push(lt.trip, row);
+    }
   }
-  const out = any ? { delay, dist, maxLateSec: Math.min(maxLate, PLAN_MAX_LATE_SEC) } : null;
+  const out = any ? { delay, dist, lateAt } : null;
   perDay.set(dateInt, out);
   return out;
 }
