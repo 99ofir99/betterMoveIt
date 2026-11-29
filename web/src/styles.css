@@ -11188,153 +11188,25 @@ button.home-card-dots__dot {
 .ride-stop-popup { z-index: 6; }
 .lnd-stop__eta { font-size: 18px; font-weight: 800; letter-spacing: -0.02em; direction: ltr; }
 
-/* ================================================================
-   Transfer points (Moovit): where you get off one line and change.
-   Map: bold ring + floating "Transfer 1 › 5" label. Itinerary: the
-   alighting stop gets an amber tag and the next line's badge.
-   ================================================================ */
+/* Transfer points: a little more visible than a regular stop, nothing louder. */
 .journey-transfer-pin__ring {
-  width: 18px;
-  height: 18px;
+  width: 16px;
+  height: 16px;
   border-radius: 50%;
   background: #fff;
-  border: 4px solid #4db6ac;
-  box-shadow: 0 0 0 2px #0c0e12, 0 2px 8px rgba(0, 0, 0, 0.5);
+  border: 3.5px solid #4db6ac;
+  box-shadow: 0 0 0 1.5px #0c0e12, 0 1px 5px rgba(0, 0, 0, 0.45);
   box-sizing: border-box;
 }
 .journey-transfer-pin__ring--board {
-  width: 14px;
-  height: 14px;
+  width: 13px;
+  height: 13px;
   border-width: 3px;
 }
-.journey-transfer-pin {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  padding: 4px 6px;
-  padding-inline: 8px 6px;
-  border-radius: 10px;
-  background: #ffb300;
-  color: #1a1a1a;
-  font-size: 12px;
+.itin__stop--transfer > span:first-child {
   font-weight: 700;
-  line-height: 1;
-  white-space: nowrap;
-  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.55);
-  pointer-events: none;
-  position: relative;
-}
-.journey-transfer-pin::after {
-  content: '';
-  position: absolute;
-  left: 50%;
-  bottom: -5px;
-  margin-left: -5px;
-  border: 5px solid transparent;
-  border-bottom: 0;
-  border-top-color: #ffb300;
-}
-.journey-transfer-pin__chip {
-  padding: 2px 5px;
-  border-radius: 5px;
-  font-size: 12px;
-  font-weight: 800;
-}
-.journey-transfer-pin__arrow {
-  font-weight: 800;
-}
-
-.itin__stop--transfer {
-  align-items: flex-start;
-  margin: 4px 0;
-  padding: 10px;
-  padding-inline-start: 10px;
-  border: 1px solid rgba(255, 179, 0, 0.55);
-  border-inline-start: 4px solid #ffb300;
-  border-radius: 10px;
-  background: rgba(255, 179, 0, 0.1);
-}
-.itin__transfer-main {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-}
-.itin__transfer-tag {
-  align-self: flex-start;
-  padding: 2px 7px;
-  border-radius: 6px;
-  background: #ffb300;
-  color: #1a1a1a;
-  font-size: 11px;
-  font-weight: 800;
-}
-.itin__transfer-name {
-  font-size: 15px;
-  font-weight: 700;
-  color: var(--text);
-}
-.itin__transfer-next {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  font-size: 13px;
-  color: var(--text-dim);
 }
 .itin__stop--transfer > span:last-child {
   color: var(--text);
   font-weight: 600;
-}
-
-/* Earlier / Later feedback: pressed button spins, the times fade while it looks,
-   and a new trip's times fade in so the change can't be missed. */
-.directions__shift-btn:active:not(:disabled) {
-  background: var(--surface-raised, rgba(127, 127, 127, 0.18));
-  border-radius: 8px;
-}
-.directions__shift-btn:disabled {
-  opacity: 0.45;
-}
-.directions__shift-btn.is-active:disabled {
-  opacity: 1;
-  color: var(--accent, #1a73e8);
-}
-.directions__shift-range {
-  animation: shift-range-in 260ms ease-out;
-  text-align: center;
-}
-.directions__shift.is-busy .directions__shift-range {
-  color: var(--text-dim);
-  font-size: 14px;
-}
-.directions__shift-spinner {
-  display: inline-block;
-  width: 14px;
-  height: 14px;
-  margin: 0 2px;
-  border: 2px solid currentColor;
-  border-inline-end-color: transparent;
-  border-radius: 50%;
-  animation: shift-spin 0.7s linear infinite;
-}
-@keyframes shift-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-@keyframes shift-range-in {
-  from {
-    opacity: 0;
-    transform: translateY(3px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .directions__shift-range {
-    animation: none;
-  }
 }

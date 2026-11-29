@@ -132,37 +132,15 @@ function TransitRow({
         </details>
       )}
 
-      {transferTo ? (
-        <button
-          type="button"
-          className="itin__stop itin__stop--transfer"
-          onClick={() => leg.to.stopId && onStopClick(leg.to.stopId)}
-        >
-          <span className="itin__transfer-main">
-            <span className="itin__transfer-tag">{t('Get off to transfer')}</span>
-            <span className="itin__transfer-name">{leg.toName}</span>
-            <span className="itin__transfer-next">
-              <span>{t('Change to')}</span>
-              <BundledLineBadge routes={[transferTo.route]} />
-              {transferTo.walkM > 0 ? (
-                <span className="itin__transfer-walk">
-                  {t('after a {dist} walk', { dist: formatDistance(transferTo.walkM) })}
-                </span>
-              ) : null}
-            </span>
-          </span>
-          <span>{formatClock12h(leg.arrival)}</span>
-        </button>
-      ) : (
-        <button
-          type="button"
-          className="itin__stop"
-          onClick={() => leg.to.stopId && onStopClick(leg.to.stopId)}
-        >
-          <span>{leg.toName}</span>
-          <span>{formatClock12h(leg.arrival)}</span>
-        </button>
-      )}
+      <button
+        type="button"
+        className={`itin__stop${transferTo ? ' itin__stop--transfer' : ''}`}
+        onClick={() => leg.to.stopId && onStopClick(leg.to.stopId)}
+        aria-label={transferTo ? t('Transfer at {name}', { name: leg.toName }) : undefined}
+      >
+        <span>{leg.toName}</span>
+        <span>{formatClock12h(leg.arrival)}</span>
+      </button>
       <div className="itin__sub">
         {leg.route.agency} · {t('{time} ride', { time: formatDuration(leg.durationSec) })}
       </div>

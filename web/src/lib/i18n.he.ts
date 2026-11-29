@@ -6,11 +6,7 @@ export const HE: Record<string, string> = {
   // Stop popup on the map
   'Get on here': 'כאן עולים',
   'Get off here': 'כאן יורדים',
-  'Transfer': 'החלפה',
   'Transfer at {name}': 'החלפה ב{name}',
-  'Get off to transfer': 'יורדים להחלפה',
-  'Change to': 'עוברים לקו',
-  'after a {dist} walk': 'אחרי הליכה של {dist}',
   'Bus already passed': 'האוטובוס כבר עבר',
   'All arrivals at this stop': 'כל ההגעות לתחנה',
   'Loading arrival time…': 'טוען זמן הגעה…',
