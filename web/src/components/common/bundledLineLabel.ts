@@ -32,5 +32,9 @@ export function lineLabel(route: LineLabelSource): string {
  * (Moovit), not by slicing the list here.
  */
 export function formatBundledLineLabel(routes: readonly LineLabelSource[]): string {
-  return routes.map(lineLabel).filter(Boolean).join(' / ');
+  const labels = routes.map(lineLabel).filter(Boolean);
+  // Light-rail lines read as a fixed set (R1 / R3), not "whichever came first".
+  const allTram = routes.length > 1 && routes.every((r) => /tram|light/i.test(r.typeName || '') || r.type === 0);
+  if (allTram) labels.sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
+  return labels.join(' / ');
 }
