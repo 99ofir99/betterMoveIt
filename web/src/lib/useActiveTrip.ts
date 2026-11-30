@@ -9,10 +9,18 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Journey, LatLon, RouteInfo } from '../types';
-import type { TripPhase, NextAction, ActiveTripState } from '../components/trip/types';
+import type { TripPhase, NextAction, ActiveTripState, RideProgress } from '../components/trip/types';
+import {
+  buildRideTrack,
+  rideStopPosition,
+  stepRideTracker,
+  type RideFix,
+  type RideTrackerState,
+} from './rideProgress';
+import { latestGpsFix } from './useWatchLocation';
 import { findCorridorMember, journeyHasCorridorRoute } from './corridorLine';
 import { useWakeLock } from './useWakeLock';
-import { resolveActiveLeg, computeLegProgress, buildNextAction } from './tripGuidance';
+import { resolveActiveLeg, computeLegProgress, buildNextAction, journeyRelativeNow } from './tripGuidance';
 import {
   confirmsOnboard,
   findOnRouteLeg,
@@ -137,6 +145,38 @@ export function useActiveTrip(
   const samplesRef = useRef<OnRouteSample[]>([]);
   const offRouteTicksRef = useRef(0);
 
+  // Continuous position on the ride's stop list (moving dot on the stop rail).
+  const [ride, setRide] = useState<RideProgress | null>(null);
+  const rideRef = useRef<{ key: string; state: RideTrackerState } | null>(null);
+  const posSeenRef = useRef<{ lat: number; lon: number; at: number } | null>(null);
+
+  /** Follow the rider along transit leg `legIdx`; null when it cannot be tracked. */
+  const trackRide = useCallback((j: Journey, legIdx: number, pos: LatLon | null, nowSec: number): RideProgress | null => {
+    const leg = j.legs[legIdx];
+    const track = leg && leg.mode === 'transit' ? buildRideTrack(leg) : null;
+    if (!leg || leg.mode !== 'transit' || !track) {
+      rideRef.current = null;
+      return null;
+    }
+    const nowMs = Date.now();
+    // Prefer the raw watch reading (has a time of its own). Otherwise date the shared
+    // position by when it last changed.
+    let fix: RideFix | null = null;
+    if (pos) {
+      const seen = posSeenRef.current;
+      if (!seen || seen.lat !== pos.lat || seen.lon !== pos.lon) {
+        posSeenRef.current = { lat: pos.lat, lon: pos.lon, at: nowMs };
+      }
+      const raw = latestGpsFix();
+      fix = raw && nowMs - raw.at < 60_000 ? raw : { ...pos, at: posSeenRef.current!.at };
+    }
+    const key = `${legIdx}|${leg.tripId ?? leg.route.index}|${track.stopAlong.length}|${Math.round(track.totalM)}`;
+    const prev = rideRef.current?.key === key ? rideRef.current.state : null;
+    const state = stepRideTracker(prev, track, leg, fix, nowMs, journeyRelativeNow(j, nowSec));
+    rideRef.current = { key, state };
+    return { legIndex: legIdx, ...rideStopPosition(track, state.alongM), source: state.source };
+  }, []);
+
   /** Update the boarded leg from the latest GPS fix; returns the current value. */
   const detectBoarded = useCallback((j: Journey, fromLeg: number, pos: LatLon | null): number | null => {
     let boarded = boardedRef.current;
@@ -184,26 +224,49 @@ export function useActiveTrip(
       const nowSec = nowInSeconds();
       const pos = locationRef.current;
       const boarded = detectBoarded(j, legIndexRef.current, pos);
+      let tracked = trackRide(j, boarded ?? legIndexRef.current, pos, nowSec);
       const { legIndex: newLegIdx, phase: newPhase } = resolveActiveLeg(
         j,
         legIndexRef.current,
         pos,
         nowSec,
-        boarded
+        boarded,
+        tracked && tracked.legIndex === boarded ? tracked.cursor : null
       );
       setLegIndex(newLegIdx);
       setPhase(newPhase);
-      const prog = computeLegProgress(j, newLegIdx, pos, nowSec);
+      // Moved on to another leg this tick: start following that one.
+      if (tracked?.legIndex !== newLegIdx) tracked = trackRide(j, newLegIdx, pos, nowSec);
+      const riding = tracked != null && (newPhase === 'onboard' || newPhase === 'alight');
+      const rideNow = riding ? tracked : null;
+      setRide((old) =>
+        old?.legIndex === rideNow?.legIndex &&
+        old?.pos === rideNow?.pos &&
+        old?.atStop === rideNow?.atStop &&
+        old?.cursor === rideNow?.cursor
+          ? old
+          : rideNow
+      );
+      const prog = rideNow ? rideNow.fraction : computeLegProgress(j, newLegIdx, pos, nowSec);
       setProgress(prog);
       setNextAction(
-        buildNextAction(j, newLegIdx, newPhase, nowSec, prog, pos, boarded === newLegIdx)
+        buildNextAction(
+          j,
+          newLegIdx,
+          newPhase,
+          nowSec,
+          prog,
+          pos,
+          boarded === newLegIdx,
+          rideNow ? rideNow.cursor : null
+        )
       );
     };
 
     tick(); // immediate first tick
     const id = setInterval(tick, 1000);
     return () => clearInterval(id);
-  }, [journey, detectBoarded]); // restart only when a new journey starts or trip ends
+  }, [journey, detectBoarded, trackRide]); // restart only when a new journey starts or trip ends
 
   const persist = useCallback(
     (
@@ -240,6 +303,8 @@ export function useActiveTrip(
     const pos = locationRef.current;
     boardedRef.current = null;
     samplesRef.current = [];
+    rideRef.current = null;
+    setRide(null);
     const boarded = detectBoarded(j, 0, pos);
     const { legIndex: startLeg, phase: startPhase } = resolveActiveLeg(j, 0, pos, nowSec, boarded);
     const prog = computeLegProgress(j, startLeg, pos, nowSec);
@@ -276,6 +341,8 @@ export function useActiveTrip(
     boardedRef.current = null;
     samplesRef.current = [];
     setBoardedLeg(null);
+    rideRef.current = null;
+    setRide(null);
     setProgress(0);
     setNextAction({ title: t('Locating…'), subtitle: '' });
     setTransitAlternatives(undefined);
@@ -320,6 +387,7 @@ export function useActiveTrip(
           alertsEnabled,
           transitAlternatives,
           boarded: boardedLeg,
+          ride,
         }
       : null;
 

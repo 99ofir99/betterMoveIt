@@ -52,6 +52,25 @@ export interface ActiveTripState {
   transitAlternatives?: RouteInfo[][];
   /** Transit leg GPS confirmed the rider is already riding, else null. */
   boarded?: number | null;
+  /**
+   * Where the rider is on the stop list of the ride in progress, followed
+   * continuously along the line (lib/rideProgress.ts). Null outside a ride.
+   */
+  ride?: RideProgress | null;
+}
+
+/** Tracked position on a transit leg's stop list. */
+export interface RideProgress {
+  legIndex: number;
+  /** Fractional stop index: 10.4 = 40% of the way from stop 10 to stop 11. */
+  pos: number;
+  /** Stop the rider is at / has just passed. */
+  cursor: number;
+  /** True while at (pulling into / just leaving) stop `cursor`. */
+  atStop: boolean;
+  /** 0–1 of the ride by distance. */
+  fraction: number;
+  source: 'gps' | 'timetable';
 }
 
 // ── TripProgressSheet (Live Directions) ──────────────────────────────────────
@@ -122,6 +141,13 @@ export interface StopProgressListProps {
   stops: import('../../types').IntermediateStop[];
   /** Index of the stop the rider is at / just left. */
   cursor: number;
+  /**
+   * Fractional position between stops for the moving dot (live ride). When set,
+   * the dot slides along the rail instead of sitting on stop `cursor`.
+   */
+  position?: number;
+  /** With `position`: false while between two stops (the next stop is then marked). */
+  atStop?: boolean;
   showArrivalOnAlight?: boolean;
 }
 
