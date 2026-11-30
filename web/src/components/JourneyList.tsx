@@ -8,7 +8,7 @@ import {
   formatDistance,
   formatDuration,
   formatDurationMins,
-  formatLeaveEntries,
+  formatLeaveMinutes,
 } from '../lib/format';
 import { lineDisplayColor } from '../lib/lineColor';
 import { busesAfterPlanned, legBoardingEta, type LeaveEtaEntry } from '../lib/boardingEta';
@@ -241,23 +241,41 @@ function JourneyCardFooter({
       </p>
     );
   }
-  const leaveLabel = formatLeaveEntries(entries);
   const nextDay = Boolean(entries[0]?.nextDay);
-  const best = entries.find((e) => e.live) ?? entries[0];
-  const confidence = best?.confidence ?? (best?.live ? 'high' : 'none');
-  const isLive = Boolean(best?.live);
 
+  // Moovit: each time carries its own state. A tracked bus is coloured with the live
+  // icon beside it; a timetable time next to it stays plain.
   return (
     <p className="journey-card__footer">
       {t("Leaves")}{' '}
-      <strong
-        className={`journey-card__footer-live is-acc-${confidence}${isLive ? ' is-live' : ''}`}
-      >
-        {leaveLabel}
-        <span className="journey-card__live-icon">
-          <ArrivalStatusIcon confidence={isLive || confidence === 'off_route' ? confidence : 'none'} size={12} />
-        </span>
-      </strong>
+      {entries.map((e, i) => {
+        const label = formatLeaveMinutes(e.minutes, {
+          nextDay: e.nextDay,
+          departureSec: e.departure,
+          live: e.live,
+        });
+        const confidence = e.confidence ?? (e.live ? 'high' : 'none');
+        const marked = e.live || confidence === 'off_route';
+        return (
+          <span key={`${i}-${e.departure}`}>
+            {i > 0 ? ', ' : ''}
+            <strong
+              className={
+                marked
+                  ? `journey-card__footer-live is-acc-${confidence}${e.live ? ' is-live' : ''}`
+                  : 'journey-card__footer-live'
+              }
+            >
+              {marked ? (
+                <span className="journey-card__live-icon">
+                  <ArrivalStatusIcon confidence={confidence} size={12} />
+                </span>
+              ) : null}
+              {label}
+            </strong>
+          </span>
+        );
+      })}
       {nextDay ? t(' (next day)') : ''} {t('from {stop}', { stop })}
     </p>
   );

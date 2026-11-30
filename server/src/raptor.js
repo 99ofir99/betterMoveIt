@@ -92,17 +92,21 @@ function routesServingStops(s, stopIds, day) {
 function cloneParentChain(parents, destStop) {
   const out = new Map();
   let stop = destStop;
+  let p = parents.get(stop);
   let guard = 0;
-  while (guard++ < 64) {
-    const p = parents.get(stop);
-    if (!p) break;
+  while (p && guard++ < 64) {
     out.set(stop, p);
+    // Follow the label the step was built on (`prev`), not the stop's label now: a
+    // later ride in the same search may have improved that stop since, and its new
+    // parent would splice an extra ride into this journey (500 → walk → R1 read back
+    // as 500 → 193 → walk → R1).
     if (p.type === 'walk') {
       if (p.fromStop === undefined) break;
       stop = p.fromStop;
     } else {
       stop = p.boardStop;
     }
+    p = p.prev !== undefined ? p.prev : parents.get(stop);
   }
   return out;
 }
@@ -378,7 +382,11 @@ export class JourneyPlanner {
       else banDestBuses.add(ri);
     }
     if (tramDestRoutes.length && banDestBuses.size) {
-      const hadRail = journeys.some(journeyHasRailMode);
+      // Only a simple tram option (one change at most) counts as "already there": a
+      // 500 → 193 → R3 found by the round alternatives must not stop the search for
+      // the plain 500 → walk → R3, which then culls it (transferDominated).
+      const simpleRail = (j) => journeyHasRailMode(j) && j.transfers <= 1;
+      const hadRail = journeys.some(simpleRail);
       const ensureSlot = () => {
         if (journeys.length < MAX_RESULTS + 2) return;
         const drop = journeys.findIndex((j) => j.kind === 'later' && !journeyHasRailMode(j));
@@ -386,7 +394,7 @@ export class JourneyPlanner {
       };
       const firstRouteIdx = (j) => j?.legs?.find((l) => l.mode === 'transit')?.route?.index;
       const railFirstRoutes = new Set(
-        journeys.filter(journeyHasRailMode).map(firstRouteIdx).filter((x) => x != null)
+        journeys.filter(simpleRail).map(firstRouteIdx).filter((x) => x != null)
       );
       const tryRail = (departAt, keepRoute) => {
         let bannedRoutes = banDestBuses;
@@ -724,7 +732,13 @@ export class JourneyPlanner {
                     distance: walkedIn.distance + distance,
                     duration: walkedIn.duration + walk(distance),
                   }
-                : { type: 'walk', fromStop: stop, distance, duration: walk(distance) }
+                : {
+                    type: 'walk',
+                    fromStop: stop,
+                    distance,
+                    duration: walk(distance),
+                    prev: here ?? null,
+                  }
             );
             reachableNow.add(nStop);
             improved.push(nStop);
@@ -750,9 +764,26 @@ export class JourneyPlanner {
       }
       this._boardGen = boardGen;
 
+      // Board from the labels as they were before this round's rides. A ride found
+      // earlier in this loop may improve a stop that is boarded from later in it;
+      // reading that new label would chain two rides inside one round (500 → 193 →
+      // 42 → R3 counted as two rides, then shown instead of 500 → walk → R3).
+      const boardStops = [];
+      const boardTimes = [];
+      const boardParents = [];
       for (const stop of reachableNow) {
-        const boardTime = best[stop];
-        if (boardTime === INF) continue;
+        const t = best[stop];
+        if (t === INF) continue;
+        boardStops.push(stop);
+        boardTimes.push(t);
+        boardParents.push(bestParents.get(stop) ?? null);
+      }
+
+      for (let bi = 0; bi < boardStops.length; bi++) {
+        const stop = boardStops[bi];
+        const boardTime = boardTimes[bi];
+        // How the rider got here, as of boarding (see cloneParentChain).
+        const boardParent = boardParents[bi];
 
         // Ride `trip` from stop row `row` (it leaves there at timetable time `dep`, running
         // `late` seconds behind) and improve every stop after it.
@@ -777,6 +808,7 @@ export class JourneyPlanner {
                 departure: dep,
                 arrival: arr - late,
                 late,
+                prev: boardParent,
               });
               improved.push(ds);
             }
