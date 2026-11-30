@@ -126,12 +126,6 @@ export default function App() {
   // Results open raised to the top (user request); drag down or tap Map for the map.
   const resultsRef = useRef<HTMLDivElement>(null);
   const resultsTopRef = useRef<HTMLDivElement>(null);
-  // Compact once the from/to card and time row have scrolled out of view.
-  const resultsCompact = useCompactOnScroll(
-    resultsRef,
-    state.panel === "journeys",
-    () => (resultsTopRef.current?.offsetHeight ?? 160) - 8,
-  );
   const [resultsSnap, setResultsSnap] = useState<SheetSnap>("full");
   /** Directions detail sheet snap — peek keeps the route path visible above Start. */
   const [detailSnap, setDetailSnap] = useState<SheetSnap>("peek");
@@ -176,6 +170,14 @@ export default function App() {
   // Moovit: Back minimizes Live Directions into a floating PiP (trip stays alive).
   const [tripMinimized, setTripMinimized] = useState(() => restoredMinimized === true);
   const tripLive = tripActive && !tripMinimized;
+  // Compact once the from/to card and time row have scrolled out of view. Active
+  // only while the results sheet is on screen, so leaving the tab (which unmounts
+  // the sheet) and coming back starts fresh against the new sheet.
+  const resultsCompact = useCompactOnScroll(
+    resultsRef,
+    state.panel === "journeys" && activeTab === "directions" && !tripLive,
+    () => (resultsTopRef.current?.offsetHeight ?? 160) - 8,
+  );
 
   /** UI to restore when leaving Live Directions (Back minimize / Stop). */
   const liveReturnRef = useRef<{
