@@ -165,6 +165,9 @@ function WalkChip({ distanceM }: { distanceM: number }) {
   );
 }
 
+/** Results card: buses further than this show their clock time instead of minutes. */
+const CARD_MINUTES_MAX = 30;
+
 function JourneyCardFooter({
   journey,
   departNow,
@@ -249,11 +252,15 @@ function JourneyCardFooter({
     <p className="journey-card__footer">
       {t("Leaves")}{' '}
       {entries.map((e, i) => {
-        const label = formatLeaveMinutes(e.minutes, {
-          nextDay: e.nextDay,
-          departureSec: e.departure,
-          live: e.live,
-        });
+        // Moovit card: near buses in minutes, a later one as its clock ("5, 18, 10:46").
+        const label =
+          !e.nextDay && e.minutes > CARD_MINUTES_MAX && Number.isFinite(e.departure)
+            ? formatClock(e.departure)
+            : formatLeaveMinutes(e.minutes, {
+                nextDay: e.nextDay,
+                departureSec: e.departure,
+                live: e.live,
+              });
         const confidence = e.confidence ?? (e.live ? 'high' : 'none');
         const marked = e.live || confidence === 'off_route';
         return (
