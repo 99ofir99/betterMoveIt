@@ -319,21 +319,18 @@ export function liveStopEta(store, live, row, nowMs, arrival = false) {
   const etaMs = live.midnightMs + (sched + live.delaySec) * 1000;
   // Predicted to have come a while ago and no newer fix says otherwise.
   if (etaMs < nowMs - PASSED_GRACE_MS) return { passed: true };
-  // Waiting at its terminal ahead of time: the timetable still stands, so no live colours.
-  const fields = live.waiting
-    ? {
-        ...buildAccuracyFields({ source: 'schedule' }),
-        ...(live.vehicleId ? { vehicleId: live.vehicleId } : {}),
-        lastUpdated: live.recordedAt,
-      }
-    : buildAccuracyFields({
-        signalAgeSec: Math.max(0, ageSec),
-        offRoute: isOffRoute(store, live),
-        delayMin: Math.round(live.delaySec / 60),
-        vehicleId: live.vehicleId,
-        lastUpdated: live.recordedAt,
-        source: 'live',
-      });
+  // A bus seen at its terminal ahead of time leaves on time (delay 0), and it is a
+  // tracked bus, so it gets the live colours (Moovit shows it green). Parked buses
+  // report rarely (a 5-minute-old fix is normal there) and a parked bus has not moved,
+  // so its fix counts as fresh while it is recent enough to be used at all.
+  const fields = buildAccuracyFields({
+    signalAgeSec: live.waiting ? 0 : Math.max(0, ageSec),
+    offRoute: isOffRoute(store, live),
+    delayMin: Math.round(live.delaySec / 60),
+    vehicleId: live.vehicleId,
+    lastUpdated: live.recordedAt,
+    source: 'live',
+  });
   return { passed: false, etaMs, delaySec: live.delaySec, fields };
 }
 
