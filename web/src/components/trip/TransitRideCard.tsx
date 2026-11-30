@@ -29,9 +29,14 @@ export function TransitRideCard({
   const displayRoute = selectedRoute ?? leg.route;
   const nowSec = journeyRelativeNow(journey, secondsSinceLocalMidnight());
   const pos = live ? position : null;
-  const cursor = resolveStopCursor(leg, nowSec, live ? progress : 0, pos);
+  // The ride in progress is followed continuously along the line (moving dot).
+  const ride =
+    live && state.ride && state.ride.legIndex === legIndex && journey.legs[legIndex]?.mode === 'transit'
+      ? state.ride
+      : null;
+  const cursor = resolveStopCursor(leg, nowSec, live ? progress : 0, pos, ride ? ride.cursor : null);
   const stopsLeft = live
-    ? (nextAction.stopsToAlight ?? countStopsToAlight(leg, nowSec, progress, pos))
+    ? (nextAction.stopsToAlight ?? countStopsToAlight(leg, nowSec, progress, pos, ride ? ride.cursor : null))
     : Math.max(0, leg.intermediateStops.length - 1);
 
   const isAlighting = live && phase === 'alight';
@@ -101,6 +106,8 @@ export function TransitRideCard({
           <StopProgressList
             stops={leg.intermediateStops}
             cursor={isWaiting ? 0 : cursor}
+            position={!isWaiting && ride ? ride.pos : undefined}
+            atStop={!isWaiting && ride ? ride.atStop : undefined}
           />
         )}
       </div>

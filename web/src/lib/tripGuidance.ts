@@ -119,7 +119,9 @@ export function resolveActiveLeg(
   currentLegIndex: number,
   pos: LatLon | null,
   nowSec: number,
-  boardedLeg: number | null = null
+  boardedLeg: number | null = null,
+  /** Tracked stop cursor on the boarded leg (lib/rideProgress.ts), when known. */
+  rideCursor: number | null = null
 ): { legIndex: number; phase: TripPhase } {
   const { legs } = journey;
   if (legs.length === 0) return { legIndex: 0, phase: 'done' };
@@ -186,7 +188,7 @@ export function resolveActiveLeg(
     : Infinity;
   const timeToAlight = transitLeg.arrival - now;
   const stopsLeft =
-    isBoarded && pos ? countStopsToAlight(transitLeg, now, 0, pos) : Infinity;
+    isBoarded && pos ? countStopsToAlight(transitLeg, now, 0, pos, rideCursor) : Infinity;
   const nearAlight = isBoarded && pos
     ? stopsLeft <= 1
     : timeToAlight < 120;
@@ -257,10 +259,13 @@ export function resolveStopCursor(
   leg: TransitLeg,
   nowSec: number,
   progress = 0,
-  pos: LatLon | null = null
+  pos: LatLon | null = null,
+  /** Cursor from the ride tracker (lib/rideProgress.ts); wins when given. */
+  tracked: number | null = null
 ): number {
   const stops = leg.intermediateStops;
   if (!stops || stops.length === 0) return 0;
+  if (tracked != null) return Math.max(0, Math.min(stops.length - 1, tracked));
 
   let bySchedule = 0;
   for (let i = 0; i < stops.length; i++) {
@@ -303,11 +308,12 @@ export function countStopsToAlight(
   leg: TransitLeg,
   nowSec: number,
   progress = 0,
-  pos: LatLon | null = null
+  pos: LatLon | null = null,
+  tracked: number | null = null
 ): number {
   const stops = leg.intermediateStops;
   if (!stops || stops.length === 0) return 0;
-  const cursor = resolveStopCursor(leg, nowSec, progress, pos);
+  const cursor = resolveStopCursor(leg, nowSec, progress, pos, tracked);
   return Math.max(0, stops.length - 1 - cursor);
 }
 
@@ -321,7 +327,8 @@ export function buildNextAction(
   nowSec: number,
   progress = 0,
   pos: LatLon | null = null,
-  boarded = false
+  boarded = false,
+  rideCursor: number | null = null
 ): NextAction {
   const { legs } = journey;
   const now = journeyRelativeNow(journey, nowSec);
@@ -374,7 +381,7 @@ export function buildNextAction(
 
   if (phase === 'onboard' || phase === 'alight') {
     const transitLeg = leg as TransitLeg;
-    const stopsToAlight = countStopsToAlight(transitLeg, now, progress, pos);
+    const stopsToAlight = countStopsToAlight(transitLeg, now, progress, pos, rideCursor);
     // Riding a GPS-detected bus (maybe not the planned one): time left from
     // where it is on the route, not from the planned trip's timetable.
     const countdownSec = boarded
@@ -447,7 +454,8 @@ export function buildPipContent(
   nowSec: number,
   progress = 0,
   pos: LatLon | null = null,
-  boarded = false
+  boarded = false,
+  rideCursor: number | null = null
 ): PipContent {
   const now = journeyRelativeNow(journey, nowSec);
   const arriveClock = formatClock12h(journey.arrivalSeconds);
@@ -490,7 +498,7 @@ export function buildPipContent(
 
   // onboard / alight
   const transit = leg as TransitLeg;
-  const stops = countStopsToAlight(transit, now, progress, pos);
+  const stops = countStopsToAlight(transit, now, progress, pos, rideCursor);
   const rideSec = boarded
     ? Math.max(0, Math.round(transit.durationSec * (1 - Math.min(1, Math.max(0, progress)))))
     : Math.max(0, transit.arrival - now);

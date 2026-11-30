@@ -233,6 +233,7 @@ export const HE: Record<string, string> = {
   'No trips yet — plan your first journey.': 'עדיין אין נסיעות. אפשר לתכנן את הנסיעה הראשונה.',
   'No upcoming arrivals at this stop.': 'אין הגעות קרובות לתחנה הזו.',
   Now: 'עכשיו',
+  'Next stop': 'הבאה',
   OK: 'אישור',
   Off: 'כבוי',
   'Off route': 'מחוץ למסלול',

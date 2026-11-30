@@ -174,7 +174,8 @@ export function ActiveTripPip({ state, onExpand, onClose }: ActiveTripPipProps) 
     nowSec,
     state.progress,
     state.position,
-    state.boarded === state.legIndex
+    state.boarded === state.legIndex,
+    state.ride?.legIndex === state.legIndex ? state.ride.cursor : null
   );
 
   const className = [

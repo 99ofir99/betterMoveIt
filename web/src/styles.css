@@ -6979,6 +6979,39 @@ button.ld-option {
   );
 }
 
+/* Live ride: the rider's dot slides along the spine between the stop rows. */
+.ld-stops__dot {
+  position: absolute;
+  inset-inline-start: 24.5px;
+  width: 13px;
+  height: 13px;
+  margin: 0;
+  border-radius: 50%;
+  background: #fff;
+  border: 3px solid var(--bus-teal);
+  box-shadow: 0 0 0 4px rgba(46, 196, 182, 0.28);
+  box-sizing: border-box;
+  transform: translate(-50%, -50%);
+  transition: top 1s linear;
+  z-index: 2;
+  pointer-events: none;
+}
+
+[dir='rtl'] .ld-stops__dot {
+  transform: translate(50%, -50%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ld-stops__dot {
+    transition: none;
+  }
+}
+
+.ld-stops__live-tag--next {
+  background: rgba(46, 196, 182, 0.18);
+  color: var(--bus-teal);
+}
+
 .ld-stops__row {
   position: relative;
   display: grid;

@@ -18,6 +18,24 @@ export interface WatchLocationResult {
 /** A quick cached fix is used only when at least this precise (metres). */
 const QUICK_FIX_MAX_ACCURACY_M = 150;
 
+/** Latest raw reading of the watch, with its time and precision. */
+export interface GpsFix extends LatLon {
+  /** Epoch ms the reading arrived. */
+  at: number;
+  accuracyM: number | null;
+}
+
+let latestFix: GpsFix | null = null;
+
+/**
+ * The newest watch reading, even when the coordinates did not change (React state
+ * only updates on a move). Live navigation needs the time of each reading to tell
+ * "standing still" from "GPS went quiet".
+ */
+export function latestGpsFix(): GpsFix | null {
+  return latestFix;
+}
+
 export function useWatchLocation(active: boolean): WatchLocationResult {
   const [location, setLocation] = useState<LatLon | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -56,6 +74,12 @@ export function useWatchLocation(active: boolean): WatchLocationResult {
     watchIdRef.current = navigator.geolocation.watchPosition(
       (pos) => {
         watchReported = true;
+        latestFix = {
+          lat: pos.coords.latitude,
+          lon: pos.coords.longitude,
+          at: Date.now(),
+          accuracyM: Number.isFinite(pos.coords.accuracy) ? pos.coords.accuracy : null,
+        };
         setLocation({ lat: pos.coords.latitude, lon: pos.coords.longitude });
         setAllowed(true);
         setError(null);
