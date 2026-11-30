@@ -32,6 +32,24 @@ import {
   type OsmAddressPoint,
 } from './formatAddress';
 
+/**
+ * "street number, city" from Esri's PointAddress layer (nearest mapped address,
+ * within ~60 m); null when there is no address point that close.
+ */
+async function esriHouseNumber(lat: number, lon: number, signal?: AbortSignal): Promise<string | null> {
+  const url =
+    'https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/reverseGeocode' +
+    `?location=${lon},${lat}&f=json&langCode=HE&featureTypes=PointAddress&distance=60`;
+  const res = await fetch(url, { signal });
+  if (!res.ok) return null;
+  const j = (await res.json()) as {
+    address?: { Addr_type?: string; Address?: string; City?: string; Match_addr?: string };
+  };
+  const a = j.address;
+  if (!a || a.Addr_type !== 'PointAddress' || !a.Address || !/\d/.test(a.Address)) return null;
+  return a.City ? `${a.Address}, ${a.City}` : a.Address;
+}
+
 // Always same-origin so Vite's `/api` proxy works in dev and Express serves both in prod.
 const BASE = '';
 
@@ -228,6 +246,10 @@ export const api = {
       const a = j.address ?? {};
       const street = a.road || a.pedestrian || a.square;
       if (!street || a.house_number) return { plain, full: plain };
+      // OSM has no house numbers on many Israeli streets (e.g. all of שדרות עמק איילון,
+      // שוהם). Esri's world geocoder has Israel's address points and needs no key.
+      const esri = await esriHouseNumber(lat, lon, signal).catch(() => null);
+      if (esri) return { plain, full: esri };
       try {
         const q = `[out:json][timeout:8];nwr(around:60,${lat},${lon})["addr:housenumber"]["addr:street"];out center 60;`;
         const ov = await fetch('https://overpass-api.de/api/interpreter', {
