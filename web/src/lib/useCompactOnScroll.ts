@@ -27,37 +27,53 @@ export function useCompactOnScroll(
       return;
     }
 
-    let el: HTMLElement | null = null;
+    // Listen on the document (capture: scroll events don't bubble) instead of on one
+    // sheet element. The results sheet unmounts and remounts when you switch tabs and
+    // come back while the results panel stays "active"; a listener bound to the old
+    // element then never fired again, so the header scrolled away and the compact
+    // summary never appeared (empty band above the chips).
+    let sheet: HTMLElement | null = null;
+    let observed: Element | null = null;
     let raf = 0;
-    let ro: ResizeObserver | null = null;
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => check()) : null;
 
-    const onScroll = () => {
+    const check = () => {
+      const content = ref.current;
+      const el = content?.closest<HTMLElement>(scroller) ?? null;
+      sheet = el;
+      // The browser can move scrollTop without a scroll event (content shrinks while
+      // new results load and the old offset is clamped). Re-check on size changes,
+      // re-observing whenever the content element is replaced.
+      if (ro && content !== observed) {
+        ro.disconnect();
+        if (content) ro.observe(content);
+        observed = content;
+      }
       if (!el) return;
       const at = threshold?.();
-      setCompact((c) => (at != null ? el!.scrollTop > at : nextCompact(c, el!.scrollTop)));
+      const top = el.scrollTop;
+      setCompact((c) => (at != null ? top > at : nextCompact(c, top)));
     };
 
-    const attach = () => {
-      el = ref.current?.closest<HTMLElement>(scroller) ?? null;
-      if (!el) {
-        // Ref not committed yet (first paint / remount) — try again next frame.
-        raf = requestAnimationFrame(attach);
-        return;
+    const onScroll = (e: Event) => {
+      const target = e.target;
+      if (target === sheet || (target instanceof HTMLElement && target.matches(scroller) && ref.current && target.contains(ref.current))) {
+        check();
       }
-      el.addEventListener('scroll', onScroll, { passive: true });
-      onScroll();
-      // The browser can move scrollTop without a scroll event (content shrinks while
-      // new results load and the old offset is clamped), leaving the header stuck in
-      // its compact state at the top. Re-check whenever the content changes size.
-      ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(onScroll) : null;
-      if (ro && ref.current) ro.observe(ref.current);
     };
 
-    attach();
+    // Ref may not be committed on the first paint: poll a few frames until it is.
+    let tries = 0;
+    const firstCheck = () => {
+      check();
+      if (!sheet && tries++ < 60) raf = requestAnimationFrame(firstCheck);
+    };
+    firstCheck();
+    document.addEventListener('scroll', onScroll, { capture: true, passive: true });
 
     return () => {
       cancelAnimationFrame(raf);
-      el?.removeEventListener('scroll', onScroll);
+      document.removeEventListener('scroll', onScroll, { capture: true });
       ro?.disconnect();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- threshold reads refs
