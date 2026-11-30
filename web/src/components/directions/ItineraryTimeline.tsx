@@ -1,7 +1,10 @@
 /** Vertical itinerary (Moovit style): orange origin ring, white track, leg rows, destination. */
 
 import { displayPlaceLabel, placeKindOf } from '../../lib/placeLabel';
-import type { Leg } from '../../types';
+import type { Journey, Leg, TransitLeg } from '../../types';
+import { nextLineOption, type LineOption } from '../../lib/lineOptions';
+import { corridorRouteKey } from '../../lib/corridorLine';
+import { lineLabel } from '../common/bundledLineLabel';
 import { formatClock12h, formatDistance, formatDuration } from '../../lib/format';
 import { transitDestinationLabel } from '../../lib/railLabel';
 import { BundledLineBadge } from '../common/BundledLineBadge';
@@ -74,6 +77,57 @@ function WalkRow({ leg }: ItineraryWalkRowProps) {
   );
 }
 
+function LineOptionRow({
+  option,
+  boardName,
+  departNow,
+  onPick,
+}: {
+  option: LineOption;
+  boardName: string;
+  departNow?: boolean;
+  onPick?: (journey: Journey) => void;
+}) {
+  const { route, leg, journey, selected } = option;
+  const times = option.departures.slice(0, 3);
+  const headsign = transitDestinationLabel(route, leg?.headsign);
+  const otherStop = leg && leg.fromName !== boardName ? leg.fromName : undefined;
+  const pickable = !selected && journey && onPick;
+  return (
+    <li>
+      <button
+        type="button"
+        className={`itin__option${selected ? ' is-selected' : ''}`}
+        disabled={!pickable}
+        aria-pressed={selected}
+        onClick={() => pickable && onPick(journey)}
+      >
+        <span className="itin__option-main">
+          <span className="itin__option-line">
+            <BundledLineBadge routes={[route]} />
+            {headsign ? <span className="itin__headsign">{headsign}</span> : null}
+          </span>
+          <span className="itin__option-sub">
+            {selected ? t('Your line') : t('Tap to ride this line')}
+            {otherStop ? ` · ${t('from {name}', { name: otherStop })}` : ''}
+          </span>
+        </span>
+        <span className="itin__option-when">
+          {leg ? <OptionEta leg={leg} departNow={departNow} /> : null}
+          {times.length > 0 ? (
+            <span className="itin__option-times">{times.map((s) => formatClock12h(s)).join(', ')}</span>
+          ) : null}
+        </span>
+      </button>
+    </li>
+  );
+}
+
+function OptionEta({ leg, departNow }: { leg: TransitLeg; departNow?: boolean }) {
+  const eta = useTransitLegEta(leg, undefined, departNow);
+  return <TransitLegEtaBadge eta={eta} />;
+}
+
 function TransitRow({
   leg,
   hideBoardStop,
@@ -81,11 +135,21 @@ function TransitRow({
   alternatives,
   departNow,
   transferTo,
+  lineOptions,
+  onPickLine,
 }: ItineraryTransitRowProps) {
   const middle = leg.intermediateStops.slice(1, -1);
-  const routes = alternatives && alternatives.length > 0 ? alternatives : [leg.route];
-  const eta = useTransitLegEta(leg, alternatives, departNow);
+  // Moovit: with a line choice the row shows the line being ridden + "Switch",
+  // and every line of the bundle is listed separately with its own times.
+  const choosing = Boolean(lineOptions && lineOptions.length > 1);
+  const routes = choosing
+    ? [leg.route]
+    : alternatives && alternatives.length > 0
+      ? alternatives
+      : [leg.route];
+  const eta = useTransitLegEta(leg, choosing ? undefined : alternatives, departNow);
   const destination = transitDestinationLabel(leg.route, leg.headsign);
+  const next = choosing && onPickLine ? nextLineOption(lineOptions!) : undefined;
 
   return (
     <>
@@ -94,8 +158,32 @@ function TransitRow({
           <BundledLineBadge routes={routes} />
           {destination ? <span className="itin__headsign">{destination}</span> : null}
         </SwipeRail>
+        {next?.journey ? (
+          <button
+            type="button"
+            className="itin__switch"
+            onClick={() => onPickLine!(next.journey!)}
+            aria-label={t('Switch to line {line}', { line: lineLabel(next.route) })}
+          >
+            {t('Change')}
+          </button>
+        ) : null}
         <TransitLegEtaBadge eta={eta} />
       </div>
+
+      {choosing && (
+        <ul className="itin__options" aria-label={t('Lines for this ride')}>
+          {lineOptions!.map((o) => (
+            <LineOptionRow
+              key={corridorRouteKey(o.route)}
+              option={o}
+              boardName={leg.fromName}
+              departNow={departNow}
+              onPick={onPickLine}
+            />
+          ))}
+        </ul>
+      )}
 
       {!hideBoardStop && (
         <button
@@ -151,6 +239,8 @@ function TransitRow({
 export function ItineraryTimeline({
   journey,
   transitAlternatives,
+  lineOptions,
+  onPickLine,
   departNow = false,
   onStopClick,
 }: ItineraryTimelineProps) {
@@ -187,6 +277,8 @@ export function ItineraryTimeline({
           );
         }
         const alts = transitAlternatives?.[transitIdx];
+        const slot = transitIdx;
+        const options = lineOptions?.[slot];
         transitIdx += 1;
         return (
           <ItineraryRow key={i} node="transit" connector="solid">
@@ -195,6 +287,8 @@ export function ItineraryTimeline({
               hideBoardStop={i === 0}
               onStopClick={onStopClick}
               alternatives={alts}
+              lineOptions={options}
+              onPickLine={onPickLine ? (j) => onPickLine(slot, j) : undefined}
               departNow={departNow}
               transferTo={(() => {
                 const x = transfers.get(i);

@@ -65,6 +65,7 @@ import type { Journey, LatLon, Line, Place, Stop, TabName, VehiclePosition, Vehi
 import { VehicleFocusBar } from "./components/live/VehicleFocusBar";
 import { rankJourneys, type SortMode } from "./lib/sort";
 import { clampJourneys } from "./lib/clampJourneys";
+import { lineOptionsForSlot, narrowAlternatives } from "./lib/lineOptions";
 import { requestCompassPermission, useCompassHeading } from "./lib/useCompassHeading";
 import {
   ensureFavoriteLineGtfsIds,
@@ -285,6 +286,43 @@ export default function App() {
   const [shiftedJourney, setShiftedJourney] = useState<Journey | null>(null);
   const activeJourney: Journey | null =
     shiftedJourney ?? journeys[state.selectedJourney]?.journey ?? journeys[0]?.journey ?? null;
+  /**
+   * Moovit "Switch": the rider picked another bundled line (506 instead of 500) in the
+   * details. The picked itinerary is shown through shiftedJourney; `slots` are the rides
+   * whose line was picked, so live buses and the started trip follow only that line.
+   * Stale (ignored) as soon as another trip is shown.
+   */
+  const [linePick, setLinePick] = useState<{ journey: Journey; slots: number[] } | null>(null);
+  const activeCard = journeys[state.selectedJourney] ?? journeys[0];
+  const cardMembers = useMemo(
+    () =>
+      (activeCard?.sourceIndices ?? [])
+        .map((i) => rankedJourneys[i])
+        .filter((j): j is Journey => j != null),
+    [activeCard, rankedJourneys],
+  );
+  const activeAlternatives = useMemo(
+    () =>
+      activeJourney && linePick?.journey === activeJourney
+        ? narrowAlternatives(activeCard?.transitAlternatives, activeJourney, linePick.slots)
+        : activeCard?.transitAlternatives,
+    [activeCard, activeJourney, linePick],
+  );
+  const lineOptions = useMemo(() => {
+    const alts = activeCard?.transitAlternatives;
+    if (!activeJourney || !alts) return undefined;
+    return alts.map((a, slot) => lineOptionsForSlot(activeJourney, cardMembers, a, slot));
+  }, [activeCard, activeJourney, cardMembers]);
+  const pickLine = useCallback(
+    (slot: number, journey: Journey) => {
+      setShiftedJourney(journey);
+      setLinePick((prev) => ({
+        journey,
+        slots: [...new Set([...(prev && prev.journey === activeJourney ? prev.slots : []), slot])],
+      }));
+    },
+    [activeJourney],
+  );
   // Live navigation draws the trip being navigated, not whatever the results list
   // holds: after the app is reopened (session restored) there are no results, and
   // the map showed only the stop dots with no route line.
@@ -322,8 +360,7 @@ export default function App() {
     }
     // Planned itinerary only while results/detail are open — not on stop/home leftovers.
     if (activeTab === "directions" && state.panel === "journeys" && !tripActive && activeJourney) {
-      const card = journeys[state.selectedJourney] ?? journeys[0];
-      keys.push(...lineKeysForNextLiveLeg(activeJourney, 0, card?.transitAlternatives));
+      keys.push(...lineKeysForNextLiveLeg(activeJourney, 0, activeAlternatives));
     }
     return keys;
   }, [
@@ -335,7 +372,7 @@ export default function App() {
     activeTrip?.legIndex,
     activeTrip?.transitAlternatives,
     tripActive,
-    journeys,
+    activeAlternatives,
     tripFocusLegIndex,
   ]);
   const preferredLineKeys = useMemo(() => {
@@ -870,12 +907,10 @@ export default function App() {
   /** Core start logic, shared by handleStartTrip and handleConfirmReplaceTrip. */
   const doStartTrip = useCallback(() => {
     if (!activeJourney) return;
-    const card = journeys[state.selectedJourney] ?? journeys[0];
-    const alts = card?.transitAlternatives;
+    // A line picked in the details narrows that ride to it; the rest keep their options.
+    const alts = activeAlternatives;
     // Member itineraries let Switch / soonest-arrival assumption swap the stop rail.
-    const members = (card?.sourceIndices ?? [])
-      .map((i) => rankedJourneys[i])
-      .filter((j): j is Journey => j != null);
+    const members = cardMembers;
     captureLiveReturn();
     startTrip(activeJourney, alts, members.length > 0 ? members : undefined);
     setTripMinimized(false);
@@ -886,9 +921,8 @@ export default function App() {
   }, [
     activeJourney,
     startTrip,
-    journeys,
-    rankedJourneys,
-    state.selectedJourney,
+    activeAlternatives,
+    cardMembers,
     setMinimized,
     captureLiveReturn,
   ]);
@@ -1200,10 +1234,9 @@ export default function App() {
       turnOffLiveBuses();
       return;
     }
-    const card = journeys[state.selectedJourney] ?? journeys[0];
     requestLiveFocus(
       liveAnchorForJourney(activeJourney),
-      lineKeysForNextLiveLeg(activeJourney, 0, card?.transitAlternatives),
+      lineKeysForNextLiveLeg(activeJourney, 0, activeAlternatives),
     );
   }, [
     liveBuses,
@@ -1211,8 +1244,7 @@ export default function App() {
     requestLiveFocus,
     liveAnchorForJourney,
     activeJourney,
-    journeys,
-    state.selectedJourney,
+    activeAlternatives,
   ]);
 
   const handleTripLive = useCallback(() => {
@@ -1827,10 +1859,9 @@ export default function App() {
           >
             <DirectionsSheet
               journey={activeJourney}
-              transitAlternatives={
-                journeys[state.selectedJourney]?.transitAlternatives ??
-                journeys[0]?.transitAlternatives
-              }
+              transitAlternatives={activeCard?.transitAlternatives}
+              lineOptions={lineOptions}
+              onPickLine={pickLine}
               departNow={state.when === "now"}
               onEarlier={() => void shiftPlan(-1)}
               onLater={() => void shiftPlan(1)}

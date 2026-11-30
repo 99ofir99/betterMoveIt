@@ -490,4 +490,11 @@ export const HE: Record<string, string> = {
   'No departures on this day.': 'אין יציאות ביום הזה.',
   'Scheduled time': 'שעה לפי לוח הזמנים',
   'Scheduled time · after midnight': 'לפי לוח הזמנים · אחרי חצות',
+  // Route details: each bundled line separately (Moovit "החלף").
+  Change: 'החלף',
+  'Switch to line {line}': 'החלפה לקו {line}',
+  'Lines for this ride': 'הקווים לנסיעה הזו',
+  'Your line': 'הקו שלך',
+  'Tap to ride this line': 'הקש כדי לנסוע בקו הזה',
+  'from {name}': 'מהתחנה {name}',
 };

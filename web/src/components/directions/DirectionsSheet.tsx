@@ -20,6 +20,8 @@ function formatFare(fareIls: number | undefined): string | undefined {
 export function DirectionsSheet({
   journey: plannedJourney,
   transitAlternatives,
+  lineOptions,
+  onPickLine,
   departNow = false,
   onEarlier,
   onLater,
@@ -38,6 +40,13 @@ export function DirectionsSheet({
   const journey = useLiveJourney(plannedJourney);
   const departDay = journeyDayLabel(journey);
   const arrivalDay = departureDayLabel(journey.arrivalSeconds, dayOffsetOf(journey));
+
+  // A ride with a line choice shows the line being ridden, not "500 / 506":
+  // the other lines are listed separately under it with a Switch button.
+  const shownAlternatives = transitAlternatives?.map((alts, slot) => {
+    const chosen = lineOptions?.[slot]?.find((o) => o.selected);
+    return chosen ? [chosen.route] : alts;
+  });
 
   const handleToggleSaved = () => {
     const next = !saved;
@@ -58,7 +67,7 @@ export function DirectionsSheet({
             onToggleSaved={handleToggleSaved}
           />
 
-          <RouteSequence legs={journey.legs} transitAlternatives={transitAlternatives} />
+          <RouteSequence legs={journey.legs} transitAlternatives={shownAlternatives} />
         </div>
 
         {/* Earlier / later means nothing for a walk: it is the same whenever you leave. */}
@@ -76,6 +85,8 @@ export function DirectionsSheet({
         <ItineraryTimeline
           journey={journey}
           transitAlternatives={transitAlternatives}
+          lineOptions={lineOptions}
+          onPickLine={onPickLine}
           departNow={departNow}
           onStopClick={onStopClick}
         />

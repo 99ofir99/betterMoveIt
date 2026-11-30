@@ -1,10 +1,15 @@
 import type { Journey, Leg, RouteInfo, TransitLeg, WalkLeg } from '../../types';
 import type { LeaveEtaEntry } from '../../lib/boardingEta';
+import type { LineOption } from '../../lib/lineOptions';
 
 export interface DirectionsSheetProps {
   journey: Journey;
   /** Moovit alternative lines per transit-leg index (from journey clamping). */
   transitAlternatives?: RouteInfo[][];
+  /** Per transit slot: each bundled line separately (empty = one line, no Switch). */
+  lineOptions?: LineOption[][];
+  /** Rider picked another line for a ride: show that itinerary instead. */
+  onPickLine?: (slot: number, journey: Journey) => void;
   /**
    * When true, overlay live stop-board ETAs on transit legs.
    * Leave-at / arrive-by must be false so planned RAPTOR clocks are shown.
@@ -62,6 +67,8 @@ export interface ItineraryTimelineProps {
   /** Live board overlay only for "Depart now" (see DirectionsSheetProps). */
   departNow?: boolean;
   onStopClick: (stopId: string) => void;
+  lineOptions?: LineOption[][];
+  onPickLine?: (slot: number, journey: Journey) => void;
 }
 
 export interface DirectionsActionBarProps {
@@ -98,6 +105,9 @@ export interface ItineraryTransitRowProps {
   alternatives?: RouteInfo[];
   /** Live board overlay only for "Depart now". */
   departNow?: boolean;
+  /** Each bundled line separately (Moovit Switch); empty/undefined = one line. */
+  lineOptions?: LineOption[];
+  onPickLine?: (journey: Journey) => void;
 }
 
 export interface ItineraryWalkRowProps {

@@ -8615,6 +8615,102 @@ button.ld-option {
   flex-shrink: 1;
 }
 
+/* Route details: a bundled ride lists each line separately (Moovit "החלף"). */
+.itin__switch {
+  flex: 0 0 auto;
+  align-self: center;
+  padding: 6px 14px;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(var(--accent-rgb), 0.18);
+  color: var(--accent-dim);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.itin__options {
+  list-style: none;
+  margin: 2px 0 8px;
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.itin__option {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.itin__option:disabled {
+  cursor: default;
+  opacity: 1;
+}
+.itin__option.is-selected {
+  border-color: rgba(var(--accent-rgb), 0.55);
+  background: rgba(var(--accent-rgb), 0.1);
+}
+.itin__option:not(:disabled):active {
+  background: var(--surface-3);
+}
+.itin__option-main {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1;
+}
+.itin__option-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.itin__option-line > .line-badge,
+.itin__option-line > .route-badge {
+  flex-shrink: 0;
+}
+.itin__option-sub {
+  font-size: 12px;
+  color: var(--text-dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.itin__option.is-selected .itin__option-sub {
+  color: var(--accent-dim);
+  font-weight: 600;
+}
+.itin__option-when {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+}
+.itin__option-when .itin__eta {
+  margin: 0;
+}
+.itin__option-times {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+  direction: ltr;
+}
+
 .itin__headsign {
   font-size: 14px;
   color: var(--text-dim);
