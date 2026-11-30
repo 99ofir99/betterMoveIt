@@ -125,7 +125,7 @@ test('the stop board and a planned ride agree on the same bus', { skip }, () => 
   assert.equal(planned.delaySec, 240);
 });
 
-test('a bus waiting at its first stop before its time is live and on time', { skip }, () => {
+test('a bus waiting at its first stop before its time keeps the timetable', { skip }, () => {
   const store = sampleStore();
   const trip = pickTrip(store, 10 * HOUR);
   const a = store.tripStopStart[trip];
@@ -135,8 +135,7 @@ test('a bus waiting at its first stop before its time is live and on time', { sk
   assert.equal(live.delaySec, 0);
   const eta = liveStopEta(store, live, a + 2, nowMs);
   assert.equal(eta.etaMs, israelMidnightMs(DATE) + store.stDeparture[a + 2] * 1000);
-  assert.equal(eta.fields.source, 'live');
-  assert.equal(eta.delaySec, 0);
+  assert.equal(eta.fields.source, 'schedule');
 });
 
 test('the planner boards a late bus that is still coming and skips one that left early', { skip }, () => {
