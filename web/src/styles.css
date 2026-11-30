@@ -169,6 +169,19 @@ select {
   overflow: hidden;
 }
 
+/* lib/visualViewportFix.ts: the page is laid out taller than the visible screen
+   (Android app, right after the keyboard closes). Size the app to what is visible;
+   the transform makes it the frame for the fixed tab bar and sheets. */
+html.vv-gap #root {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--vv-h, 100%);
+  overflow: hidden;
+  transform: translateZ(0);
+}
+
 /* MapLibre positions markers with physical offsets; an RTL page shifts them
    off their coordinates (Hebrew UI showed buses/stops in the wrong place).
    Markers must stay position:absolute — relative overrides put them in normal
