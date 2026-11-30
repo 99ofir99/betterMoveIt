@@ -49,7 +49,8 @@ run current tool script, and a "Full stack" compound.
 | `raptor.js` | `JourneyPlanner.plan({from,to,dateInt,dow,secondsSinceMidnight})` — RAPTOR rounds, ranking, leg geometry |
 | `departures.js` | Departure boards (`departuresAtStop`, `nextForRouteAtStop`) incl. tomorrow-morning peek |
 | `siri.js` | Live data: MOT SIRI-SM with `MOT_KEY`, else Hasadna fallback; vehicles + stop monitoring |
-| `hasadna.js` | Hasadna Open Bus Stride vehicle positions (no key) |
+| `hasadna.js` | Vehicle positions without a key: raw MOT SIRI snapshots first (`siriRaw.js`), Open Bus Stride API as fallback when they fail or lag >4 min (merged, freshest fix per bus) |
+| `siriRaw.js` | Hasadna requester's raw per-minute MOT SIRI files (`open-bus-siri-requester.hasadna.org.il/YYYY/MM/DD/HH/MM.br`). ~1 min old even when Stride lags 5-12 min at weekday peak. `DistanceFromStop` there = metres from journey start. `SIRI_RAW=0` turns it off; off by default when `HASADNA_VEHICLE_URL` (mock) is set |
 | `liveTrips.js` | Live arrival times (Hasadna feed): ties each bus to its exact timetable trip (route_id + first-stop departure), one delay per trip; `liveStopEta`, `liveForPlannedTrip`, `planLiveArrays` |
 | `vehicleEta.js` / `arrivalAccuracy.js` | Older ETA from GPS positions (MOT_KEY path only); live/estimated/scheduled accuracy tiers |
 | `lightRailBrand.js` | Tevel (agency 22) / Jerusalem tram (21) branding, route_type 0 fix |

@@ -1,5 +1,7 @@
 /**
- * Hasadna Open Bus Stride — public SIRI vehicle locations (no API key).
+ * Hasadna — public SIRI vehicle locations (no API key). Two sources:
+ *  1. the raw MOT SIRI snapshots Hasadna's requester saves every minute (siriRaw.js), first;
+ *  2. the Open Bus Stride API built from them, as fallback (it can lag 5-12 min).
  * LineRef is GTFS route_id; short names come from the transit store sidecar.
  *
  * Strategy: keep a warm in-memory snapshot and serve bbox filters from it.
@@ -7,6 +9,13 @@
  */
 
 import { getStore } from './store.js';
+import {
+  fetchRawSnapshot,
+  latestRawSnapshotId,
+  rawSnapshotTime,
+  siriRawEnabled,
+  vehicleFromVisit,
+} from './siriRaw.js';
 
 const HASADNA_LIST_URL =
   process.env.HASADNA_VEHICLE_URL ||
@@ -19,12 +28,17 @@ const FRESH_MS = Number(process.env.HASADNA_FRESH_MINUTES || 10) * 60_000;
  * half, so whole lines (e.g. Kavim 500) never showed up.
  */
 const FETCH_LIMIT = Number(process.env.HASADNA_VEHICLE_LIMIT || 12000);
+/**
+ * Raw snapshots older than this count as lagging, and Stride is asked as well.
+ * A new file lands every minute, so a healthy one is under 2 minutes old.
+ */
+const RAW_MAX_LAG_MS = Number(process.env.SIRI_RAW_MAX_LAG_MINUTES || 4) * 60_000;
 /** Serve cache without waiting on upstream when younger than this. */
 const CACHE_TTL_MS = Number(process.env.HASADNA_CACHE_MS || 8_000);
 /** Soft ceiling for a refresh; clients should not block this long. */
 const FETCH_TIMEOUT_MS = Number(process.env.HASADNA_TIMEOUT_MS || 10_000);
 
-let cache = { at: 0, vehicles: [], error: null };
+let cache = { at: 0, vehicles: [], error: null, source: 'hasadna' };
 /** @type {Promise<void> | null} */
 let inflight = null;
 
@@ -108,7 +122,7 @@ function response(bbox, routeId) {
     vehicles: filterVehicles(cache.vehicles, bbox, routeId),
     updatedAt: cache.at || null,
     error: cache.error,
-    source: 'hasadna',
+    source: cache.source,
   };
 }
 
@@ -144,54 +158,112 @@ let lastFullCount = 0;
 /** The snapshot now in the cache; `settled` once a re-download brought no new rows. */
 let loaded = { id: NaN, count: 0, settled: false };
 
+/** Stride vehicles from the last download, reused while the snapshot is unchanged. */
+let strideVehicles = [];
+
 /**
- * Pull the newest national snapshot into cache (no bbox — filter locally).
+ * Newest national Stride snapshot (no bbox; filter locally).
  * The newest snapshot can still be filling up; when it is clearly smaller than
  * the last full one, the previous minute's snapshot is merged in.
  */
-async function refreshHasadna() {
-  const now = Date.now();
-  try {
-    const head = await getJson(listUrl({ limit: 1, order_by: 'siri_snapshot_id desc' }));
-    const latestId = Number(head[0]?.siri_snapshot_id);
-    let rows;
-    if (!Number.isFinite(latestId)) {
-      rows = await getJson(listUrl({ limit: FETCH_LIMIT, order_by: 'siri_snapshot_id desc' }));
-    } else {
-      // Hasadna writes one snapshot a minute. Once ours stopped growing there is nothing
-      // new to download (3+ MB each time) until the next snapshot id appears.
-      if (loaded.id === latestId && loaded.settled && cache.vehicles.length > 0) {
-        cache = { ...cache, at: Date.now(), error: null };
-        return;
-      }
-      rows = await fetchSnapshots([latestId]);
-      loaded = {
-        id: latestId,
-        count: rows.length,
-        settled: loaded.id === latestId && rows.length <= loaded.count,
-      };
-      if (rows.length < lastFullCount * 0.9) {
-        const previous = await fetchSnapshots([latestId - 1]);
-        // The previous minute is complete; track it so a quieter hour adapts.
-        lastFullCount = previous.length;
-        rows = rows.concat(previous);
-      } else {
-        lastFullCount = rows.length;
-      }
+async function refreshStride(now) {
+  const head = await getJson(listUrl({ limit: 1, order_by: 'siri_snapshot_id desc' }));
+  const latestId = Number(head[0]?.siri_snapshot_id);
+  let rows;
+  if (!Number.isFinite(latestId)) {
+    rows = await getJson(listUrl({ limit: FETCH_LIMIT, order_by: 'siri_snapshot_id desc' }));
+  } else {
+    // Hasadna writes one snapshot a minute. Once ours stopped growing there is nothing
+    // new to download (3+ MB each time) until the next snapshot id appears.
+    if (loaded.id === latestId && loaded.settled && strideVehicles.length > 0) {
+      return strideVehicles;
     }
+    rows = await fetchSnapshots([latestId]);
+    loaded = {
+      id: latestId,
+      count: rows.length,
+      settled: loaded.id === latestId && rows.length <= loaded.count,
+    };
+    if (rows.length < lastFullCount * 0.9) {
+      const previous = await fetchSnapshots([latestId - 1]);
+      // The previous minute is complete; track it so a quieter hour adapts.
+      lastFullCount = previous.length;
+      rows = rows.concat(previous);
+    } else {
+      lastFullCount = rows.length;
+    }
+  }
+  strideVehicles = rows.map((row) => mapRow(row, now)).filter(Boolean);
+  return strideVehicles;
+}
 
-    const seen = new Map();
-    for (const row of rows) {
-      const v = mapRow(row, now);
-      if (!v) continue;
+/** Raw SIRI snapshot now in memory (see siriRaw.js). */
+let raw = { id: '', at: NaN, vehicles: [] };
+
+async function refreshRaw() {
+  const id = await latestRawSnapshotId();
+  if (id === raw.id) return raw;
+  const visits = await fetchRawSnapshot(id);
+  // MOT sometimes answers a minute with nothing; keep the last good one.
+  if (visits.length === 0) throw new Error(`SIRI raw: empty snapshot ${id}`);
+  const vehicles = [];
+  for (const visit of visits) {
+    const v = vehicleFromVisit(visit, resolveLineName);
+    if (v) vehicles.push(v);
+  }
+  raw = { id, at: rawSnapshotTime(id), vehicles };
+  return raw;
+}
+
+/** Freshest fix per vehicle, dropping old or future-dated ones. */
+function freshestPerVehicle(lists, now) {
+  const seen = new Map();
+  for (const list of lists) {
+    for (const v of list) {
       const age = now - v.timestamp;
       if (age > FRESH_MS || age < -60_000) continue;
       const prev = seen.get(v.vehicleId);
       if (!prev || v.timestamp > prev.timestamp) seen.set(v.vehicleId, v);
     }
-    cache = { at: Date.now(), vehicles: [...seen.values()], error: null };
+  }
+  return [...seen.values()];
+}
+
+/**
+ * Fill the cache. The raw MOT snapshots come first: they are about a minute old even
+ * when the Stride API lags 5-12 minutes on busy weekdays. Stride is the fallback when
+ * the raw files fail or fall behind; then both are merged, freshest fix per bus.
+ */
+async function refreshHasadna() {
+  const now = Date.now();
+  let rawErr = null;
+  if (siriRawEnabled()) {
+    try {
+      await refreshRaw();
+    } catch (e) {
+      rawErr = String(e.message ?? e);
+    }
+    if (!rawErr && now - raw.at <= RAW_MAX_LAG_MS) {
+      cache = {
+        at: Date.now(),
+        vehicles: freshestPerVehicle([raw.vehicles], now),
+        error: null,
+        source: 'siri-raw',
+      };
+      return;
+    }
+  }
+  try {
+    const stride = await refreshStride(now);
+    const rawRecent = now - raw.at <= FRESH_MS ? raw.vehicles : [];
+    cache = {
+      at: Date.now(),
+      vehicles: freshestPerVehicle([stride, rawRecent], now),
+      error: null,
+      source: rawRecent.length ? 'hasadna+siri-raw' : 'hasadna',
+    };
   } catch (e) {
-    cache = { ...cache, error: String(e.message ?? e) };
+    cache = { ...cache, error: [rawErr, String(e.message ?? e)].filter(Boolean).join('; ') };
   }
 }
 
