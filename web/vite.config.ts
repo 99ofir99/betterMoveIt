@@ -62,12 +62,14 @@ export default defineConfig({
         display: 'standalone',
         start_url: '/',
         scope: '/',
+        // PNG only: an SVG with sizes 'any' looks biggest, iPhone picks it, can't use it,
+        // and the installed web app shows a plain letter instead of the logo.
         icons: [
+          { src: '/apple-touch-icon.png', sizes: '180x180', type: 'image/png', purpose: 'any' },
           { src: '/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
           { src: '/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
           { src: '/icon-maskable-192.png', sizes: '192x192', type: 'image/png', purpose: 'maskable' },
           { src: '/icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
-          { src: '/icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any' },
         ],
       },
       workbox: {
