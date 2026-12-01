@@ -13,6 +13,7 @@ import { applyVehicleEtas } from './vehicleEta.js';
 import { vehicleRoute } from './vehicleRoute.js';
 import { assignLiveToGroups } from './liveAssign.js';
 import { isLightRailOperator } from './lightRailBrand.js';
+import { vehicleKeyMatcher } from './vehicleKeys.js';
 import { matchesAllWords, nameNearPlaceSearch, normalizePlaceQuery } from './placeSplit.js';
 import {
   buildAccuracyFields,
@@ -472,13 +473,16 @@ app.get('/api/vehicles', async (req, res) => {
     : null;
   const routeId = req.query.routeId ? String(req.query.routeId) : undefined;
   const result = await fetchActiveVehicles({ bbox, routeId });
+  // Optional line filter (`k` repeated): only the buses the app will draw.
+  const keys = [].concat(req.query.k ?? []).map(String).filter(Boolean);
+  const wanted = keys.length ? vehicleKeyMatcher(keys) : null;
   // Light rail (Tevel R1/R3) reports GPS too. Tag it so the client draws a compact
   // tram marker and never matches it to a bus of the same number (R1 ≠ bus 1).
   res.json({
     ...result,
-    vehicles: (result.vehicles ?? []).map((v) =>
-      isLightRailOperator(v.operatorRef) ? { ...v, mode: 'tram' } : v,
-    ),
+    vehicles: (result.vehicles ?? [])
+      .map((v) => (isLightRailOperator(v.operatorRef) ? { ...v, mode: 'tram' } : v))
+      .filter((v) => !wanted || wanted(v)),
   });
 });
 
