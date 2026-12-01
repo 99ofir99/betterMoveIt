@@ -19,9 +19,18 @@ export function viewportGap(layoutHeight: number, visibleHeight: number, offsetT
   return gap;
 }
 
+/** iPhone / iPad (iPadOS reports itself as a Mac with touch). */
+export function isAppleMobile(ua: string, maxTouchPoints: number): boolean {
+  return /iPad|iPhone|iPod/.test(ua) || (/Macintosh/.test(ua) && maxTouchPoints > 1);
+}
+
 export function installVisualViewportFix(): void {
   const vv = window.visualViewport;
   if (!vv) return;
+  // Android only. The installed iPhone app reports a visible area shorter than the
+  // layout by the status-bar height even with no keyboard, so this fix shrank the app
+  // and left a black strip under the tab bar; its GPU layer also blurred the search box.
+  if (isAppleMobile(navigator.userAgent, navigator.maxTouchPoints || 0)) return;
   const root = document.documentElement;
   let raf = 0;
   const update = () => {

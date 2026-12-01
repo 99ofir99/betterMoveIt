@@ -4485,14 +4485,13 @@ html.vv-gap #root {
   outline: none;
   font-size: 16px;
   color: var(--text);
-  transition:
-    border-color 0.2s,
-    box-shadow 0.2s;
+  transition: border-color 0.2s;
 }
 
+/* A crisp ring, not a soft glow: iPhone drew the soft shadow (and the text with it) blurry. */
 .global-search__input:focus {
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px rgba(0, 122, 255, 0.2);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .global-search__clear {
