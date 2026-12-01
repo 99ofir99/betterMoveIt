@@ -22,6 +22,7 @@ import { BundledLineBadge } from './common/BundledLineBadge';
 import { SwipeRail } from './common/SwipeRail';
 import { ChevronRightIcon, WalkIcon } from './icons';
 import { ArrivalStatusIcon } from './shared/ArrivalEta';
+import { confidenceClass } from '../lib/arrivalAccuracy';
 import { TripStartBar } from './trip/TripStartBar';
 import { TripTips } from './results/TripTips';
 import type { JourneyDetailProps, JourneyListProps } from './types';
@@ -269,7 +270,7 @@ function JourneyCardFooter({
             <strong
               className={
                 marked
-                  ? `journey-card__footer-live is-acc-${confidence}${e.live ? ' is-live' : ''}`
+                  ? `journey-card__footer-live ${confidenceClass(confidence)}${e.live ? ' is-live' : ''}`
                   : 'journey-card__footer-live'
               }
             >

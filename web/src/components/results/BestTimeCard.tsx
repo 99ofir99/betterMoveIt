@@ -2,12 +2,22 @@
 
 import { useMemo } from 'react';
 import { computeBestTimeBars } from '../../lib/bestTime';
+import { journeyLiveKeys, liveJourney } from '../../lib/liveJourney';
+import { useTripLiveVersion, useWatchTripLive } from '../../lib/tripLive';
 import { Icon } from '../icons/Icon';
 import type { BestTimeCardProps } from './types';
 import { t } from '../../lib/i18n';
 
 export function BestTimeCard({ journeys, onDismiss }: BestTimeCardProps) {
-  const bars = useMemo(() => computeBestTimeBars(journeys), [journeys]);
+  // Live times, like the cards below: a late bus is placed at the time it really leaves,
+  // not at its timetable time (which showed past times such as 13:02 at 13:17).
+  useWatchTripLive(journeys.flatMap((j) => journeyLiveKeys(j)));
+  const version = useTripLiveVersion();
+  const bars = useMemo(
+    () => computeBestTimeBars(journeys.map((j) => liveJourney(j))),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [journeys, version]
+  );
   if (bars.length < 2) return null;
   // Late at night the bars are tomorrow morning's trips: say so, once in the title
   // when they share a day, else under each time that is not today.

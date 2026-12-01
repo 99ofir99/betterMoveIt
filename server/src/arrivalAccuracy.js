@@ -17,6 +17,13 @@ export const GPS_HIGH_SEC = 120;
 export const GPS_MEDIUM_SEC = 240;
 export const GPS_LOW_SEC = 420;
 
+/**
+ * Normal time from MOT answering a SIRI request to that answer reaching the app through
+ * the raw per-minute files (written about a minute later, replaced every minute, plus
+ * our caches). Feed lateness beyond this counts as GPS age.
+ */
+export const FEED_DELIVERY_SEC = 150;
+
 /** Metres from GTFS shape before we treat the vehicle as off-route. */
 export const OFF_ROUTE_M = 350;
 
@@ -103,7 +110,14 @@ export function buildAccuracyFields({
  * @param {number | undefined} timestampMs
  * @param {number} [nowMs]
  */
-export function signalAgeSec(timestampMs, nowMs = Date.now()) {
+export function signalAgeSec(timestampMs, nowMs = Date.now(), feedAtMs) {
   if (!Number.isFinite(timestampMs) || timestampMs <= 0) return null;
-  return Math.max(0, (nowMs - timestampMs) / 1000);
+  if (!Number.isFinite(feedAtMs)) return Math.max(0, (nowMs - timestampMs) / 1000);
+  // How old the fix was when MOT was asked (how often this bus reports), plus any extra
+  // time the feed itself is late. The raw MOT files always reach us 1-2.5 minutes after
+  // MOT was asked; counting that normal delivery time made every bus turn orange
+  // between files although no fresher data exists (Moovit shows the same bus green).
+  const atFeed = Math.max(0, feedAtMs - timestampMs) / 1000;
+  const feedLate = Math.max(0, nowMs - feedAtMs - FEED_DELIVERY_SEC * 1000) / 1000;
+  return atFeed + feedLate;
 }

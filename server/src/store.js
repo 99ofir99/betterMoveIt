@@ -793,6 +793,8 @@ export class TransitStore {
       this._stopSearchKeys = this.stopName.map((n) => foldForSearch(n || ''));
       this._stopSearchKeysEn = this.stopNameEn.map((n) => foldForSearch(n || ''));
     }
+    const code = query.trim();
+    const isCode = /^\d{2,6}$/.test(code);
     const scored = [];
     for (let i = 0; i < this.stopCount; i++) {
       // Match the local name and the English translation so either language works.
@@ -802,7 +804,8 @@ export class TransitStore {
       const lowerEn = this._stopSearchKeysEn[i];
       let best = Infinity;
       // Tier 0: exact name. Tier 1: prefix. Tier 2: substring anywhere.
-      if (lowerName === q || lowerEn === q) best = 0;
+      // The number on the stop sign (Moovit finds stops by it too).
+      if (lowerName === q || lowerEn === q || (isCode && this.stopCode[i] === code)) best = 0;
       else if (lowerName.startsWith(q) || lowerEn.startsWith(q)) best = 1;
       else if (lowerName.includes(q) || lowerEn.includes(q)) best = 2;
       if (best === Infinity) continue;

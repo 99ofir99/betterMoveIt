@@ -11,6 +11,7 @@ import { BundledLineBadge } from '../common/BundledLineBadge';
 import { SwipeRail } from '../common/SwipeRail';
 import { ItineraryRow } from './ItineraryRow';
 import { TransitLegEtaBadge } from './TransitLegEtaBadge';
+import { ArrivalEta } from '../shared/ArrivalEta';
 import { useTransitLegEta } from './useTransitLegEta';
 import type {
   ItineraryTimelineProps,
@@ -192,9 +193,12 @@ function TransitRow({
           onClick={() => leg.from.stopId && onStopClick(leg.from.stopId)}
         >
           <span>{leg.fromName}</span>
-          <span className={`itin__stop-eta ${eta.confidence ? `is-acc-${eta.confidence}` : eta.live ? 'is-acc-high' : 'is-acc-none'}`}>
-            {formatClock12h(eta.departure)}
-          </span>
+          <ArrivalEta
+            className="itin__stop-eta"
+            confidence={eta.confidence ?? (eta.live ? 'high' : 'none')}
+            label={formatClock12h(eta.departure)}
+            hideClock
+          />
         </button>
       )}
 

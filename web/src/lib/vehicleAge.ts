@@ -7,6 +7,20 @@ import { t } from './i18n';
 const GPS_HIGH_SEC = 120;
 const GPS_MEDIUM_SEC = 240;
 const GPS_LOW_SEC = 420;
+/** Keep in sync with FEED_DELIVERY_SEC in server/src/arrivalAccuracy.js */
+const FEED_DELIVERY_SEC = 150;
+
+/**
+ * GPS age that sets the colour: how old the fix was when MOT answered, plus any time the
+ * feed is later than its normal 1-2.5 min delivery. Without feedAt: plain age.
+ */
+export function signalAgeSec(timestampMs: number, nowMs = Date.now(), feedAtMs?: number): number {
+  if (feedAtMs == null || !Number.isFinite(feedAtMs)) return (nowMs - timestampMs) / 1000;
+  return (
+    Math.max(0, feedAtMs - timestampMs) / 1000 +
+    Math.max(0, nowMs - feedAtMs - FEED_DELIVERY_SEC * 1000) / 1000
+  );
+}
 
 export function formatVehicleAge(timestampMs: number, nowMs = Date.now()): string {
   if (!Number.isFinite(timestampMs) || timestampMs <= 0) return t('no signal');
@@ -31,10 +45,11 @@ export function isVehicleFresh(
 /** Map marker confidence from GPS age (Moovit G/Y/R). */
 export function confidenceFromAge(
   timestampMs: number | null | undefined,
-  nowMs = Date.now()
+  nowMs = Date.now(),
+  feedAtMs?: number
 ): ArrivalConfidence {
   if (!Number.isFinite(timestampMs) || !timestampMs || timestampMs <= 0) return 'none';
-  const ageSec = (nowMs - timestampMs) / 1000;
+  const ageSec = signalAgeSec(timestampMs, nowMs, feedAtMs);
   if (ageSec <= GPS_HIGH_SEC) return 'high';
   if (ageSec <= GPS_MEDIUM_SEC) return 'medium';
   if (ageSec <= GPS_LOW_SEC) return 'low';

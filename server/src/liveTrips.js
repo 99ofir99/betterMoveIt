@@ -24,6 +24,7 @@ import {
   distanceToPolyline,
   GPS_LOW_SEC,
   OFF_ROUTE_M,
+  signalAgeSec,
 } from './arrivalAccuracy.js';
 
 /** A bus this close (along the route) to a stop is "at" it. */
@@ -196,6 +197,7 @@ export function projectOnTrip(store, trip, lat, lon) {
  * @property {number} lat
  * @property {number} lon
  * @property {number} recordedAt epoch ms of the GPS fix
+ * @property {number} [feedAt] epoch ms MOT answered the request that carried the fix (raw feed)
  * @property {number} distM metres along the route at the fix
  * @property {number} delaySec late (+) / early (−) against the timetable
  * @property {boolean} started left the first stop
@@ -249,6 +251,7 @@ export function liveTripFromVehicle(store, v) {
     lat: v.lat,
     lon: v.lon,
     recordedAt,
+    ...(Number.isFinite(v.feedAt) ? { feedAt: Number(v.feedAt) } : {}),
     distM,
     delaySec: Math.round(delaySec),
     started,
@@ -278,6 +281,11 @@ export function liveTripsFromFeed(store, vehicles) {
     memo = { vehicles, store, trips: buildLiveTrips(store, vehicles) };
   }
   return memo.trips;
+}
+
+/** GPS age that sets the colour (see signalAgeSec in arrivalAccuracy.js). */
+function liveAgeSec(live, nowMs) {
+  return signalAgeSec(live.recordedAt, nowMs, live.feedAt) ?? Infinity;
 }
 
 /** True when the bus is clearly away from its own route shape. */
@@ -310,7 +318,7 @@ function isOffRoute(store, live) {
  *   null = fix too old to trust: fall back to the timetable.
  */
 export function liveStopEta(store, live, row, nowMs, arrival = false) {
-  const ageSec = (nowMs - live.recordedAt) / 1000;
+  const ageSec = liveAgeSec(live, nowMs);
   if (!(ageSec <= GPS_LOW_SEC)) return null;
   if (live.finished) return { passed: true };
   const stopDist = store.stDist[row];
@@ -362,7 +370,7 @@ export function liveForPlannedTrip(store, liveTrips, trip, boardAtSec, nowMs) {
   if (!eta) return base;
   if (eta.passed) {
     // Left the boarding stop: the ride itself is still tracked (arrival at later stops).
-    const ageSec = (nowMs - live.recordedAt) / 1000;
+    const ageSec = liveAgeSec(live, nowMs);
     if (live.finished) return { ...base, passed: true, finished: true };
     return {
       ...base,
@@ -407,7 +415,7 @@ export function planLiveArrays(store, live, dateInt) {
   let any = false;
   for (const lt of live.trips.values()) {
     if (lt.dateInt !== dateInt) continue;
-    if (!((live.nowMs - lt.recordedAt) / 1000 <= GPS_LOW_SEC)) continue;
+    if (!(liveAgeSec(lt, live.nowMs) <= GPS_LOW_SEC)) continue;
     delay[lt.trip] = lt.delaySec;
     dist[lt.trip] = lt.finished ? Infinity : lt.distM;
     any = true;
