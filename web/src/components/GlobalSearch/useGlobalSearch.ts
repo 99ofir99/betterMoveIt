@@ -129,6 +129,8 @@ export function useGlobalSearch(bias: LatLon | null, target: SearchTarget) {
       try {
         const next = await api.geocodeSearch(trimmed, stableBias, ctrl.signal);
         if (!ctrl.signal.aborted) setPlaces(next);
+      } catch {
+        // geocodeSearch already answers [] on failure; never leave "Searching…" up.
       } finally {
         if (!ctrl.signal.aborted) setPlacesLoading(false);
       }

@@ -723,6 +723,33 @@ async function photonSearch(q, lat, lon) {
     .filter((r) => r.name && Number.isFinite(r.lat) && Number.isFinite(r.lon));
 }
 
+// House numbers: OSM has none on many Israeli streets (all of שדרות עמק איילון,
+// שוהם), so Nominatim/Photon only find the street. Esri's world geocoder has
+// Israel's address points and needs no key; ask it whenever the query has a number.
+const HAS_NUMBER = /\d/;
+async function esriAddressSearch(q, lat, lon) {
+  let url =
+    'https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/findAddressCandidates' +
+    `?SingleLine=${encodeURIComponent(q)}&f=json&countryCode=ISR&langCode=HE&maxLocations=3` +
+    '&outFields=Addr_type,Match_addr';
+  if (lat != null && lon != null) url += `&location=${lon},${lat}`;
+  const json = await fetchJsonTimeout(url, 5000);
+  return (json.candidates ?? [])
+    .filter(
+      (c) =>
+        c.score >= 90 &&
+        (c.attributes?.Addr_type === 'PointAddress' || c.attributes?.Addr_type === 'StreetAddress') &&
+        HAS_NUMBER.test(c.address || '')
+    )
+    .map((c) => ({
+      kind: 'place',
+      name: c.attributes?.Match_addr || c.address,
+      lat: Number(c.location?.y),
+      lon: Number(c.location?.x),
+    }))
+    .filter((r) => r.name && Number.isFinite(r.lat) && Number.isFinite(r.lon));
+}
+
 app.get('/api/geocode', async (req, res) => {
   const q = String(req.query.q || '').trim();
   if (!q) return res.json({ results: [] });
@@ -738,6 +765,12 @@ app.get('/api/geocode', async (req, res) => {
 
   let results = null;
   const errors = [];
+  const esri = HAS_NUMBER.test(q)
+    ? esriAddressSearch(q, lat, lon).catch((e) => {
+        errors.push(`esri: ${e.message || e}`);
+        return [];
+      })
+    : Promise.resolve([]);
   const now = Date.now();
   if (now >= nominatimDownUntil && now - nominatimLastAt >= NOMINATIM_MIN_GAP_MS) {
     nominatimLastAt = now;
@@ -757,6 +790,8 @@ app.get('/api/geocode', async (req, res) => {
       errors.push(`photon: ${e.message || e}`);
     }
   }
+  const addresses = await esri;
+  if (addresses.length) results = [...addresses, ...(results ?? [])].slice(0, 6);
   if (!results) return res.status(502).json({ error: 'geocode failed', detail: errors.join('; ') });
   if (geocodeCache.size > 2000) geocodeCache.clear();
   geocodeCache.set(key, { at: Date.now(), results });

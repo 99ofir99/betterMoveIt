@@ -542,7 +542,11 @@ export function useStopSearch(query: string, bias?: { lat: number; lon: number }
       setLoading(true);
       try {
         const [stops, places] = await Promise.all([
-          api.searchStops(trimmed, stableBias, ctrl.signal),
+          // A slow or failed stop search must not hide the places (or hang the list).
+          api.searchStops(trimmed, stableBias, ctrl.signal).catch((e) => {
+            if ((e as Error).name === 'AbortError') throw e;
+            return [] as SearchResult[];
+          }),
           trimmed.length >= 2
             ? api.geocodeSearch(trimmed, stableBias, ctrl.signal)
             : Promise.resolve<SearchResult[]>([]),

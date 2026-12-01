@@ -133,11 +133,59 @@ async function fetchRetry(path: string, init: RequestInit = {}): Promise<Respons
   }
 }
 
-async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
-  const res = NO_RETRY.test(path) ? await fetch(`${BASE}${path}`, { signal }) : await fetchRetry(path, { signal });
-  if (!res.ok) throw new ApiError(res.status, path);
-  return (await res.json()) as T;
+/**
+ * A signal that aborts when `signal` does or after `ms`, whichever is first.
+ * (Hand-rolled: AbortSignal.any / .timeout are missing on older iPhones.)
+ */
+function timeoutSignal(ms: number, signal?: AbortSignal): { signal: AbortSignal; done: () => void } {
+  const ctrl = new AbortController();
+  const onAbort = () => ctrl.abort();
+  if (signal?.aborted) ctrl.abort();
+  else signal?.addEventListener('abort', onAbort, { once: true });
+  const id = setTimeout(() => ctrl.abort(), ms);
+  return {
+    signal: ctrl.signal,
+    done: () => {
+      clearTimeout(id);
+      signal?.removeEventListener('abort', onAbort);
+    },
+  };
 }
+
+/** Thrown when a request gave up waiting (the caller did not cancel it). */
+export class ApiTimeoutError extends Error {
+  constructor(path: string) {
+    super(`timeout for ${path}`);
+    this.name = 'ApiTimeoutError';
+  }
+}
+
+/**
+ * GET JSON. `timeoutMs` caps the whole call (retries included), so a request that
+ * hangs on a bad mobile connection or a sleeping server ends instead of leaving a
+ * screen on "Searching…" forever.
+ */
+async function getJson<T>(path: string, signal?: AbortSignal, timeoutMs?: number): Promise<T> {
+  const t = timeoutMs ? timeoutSignal(timeoutMs, signal) : null;
+  const sig = t ? t.signal : signal;
+  try {
+    const res = NO_RETRY.test(path)
+      ? await fetch(`${BASE}${path}`, { signal: sig })
+      : await fetchRetry(path, { signal: sig });
+    if (!res.ok) throw new ApiError(res.status, path);
+    return (await res.json()) as T;
+  } catch (e) {
+    if (t && sig?.aborted && !signal?.aborted) throw new ApiTimeoutError(path);
+    throw e;
+  } finally {
+    t?.done();
+  }
+}
+
+/** Stop / line search: generous enough to ride out a server waking up (~20-40 s). */
+const SEARCH_TIMEOUT_MS = 40_000;
+/** Place search proxies third parties; past this the answer is not worth waiting for. */
+const GEOCODE_TIMEOUT_MS = 12_000;
 
 export const api = {
   health: (signal?: AbortSignal) => getJson<HealthResponse>('/api/health', signal),
@@ -151,7 +199,8 @@ export const api = {
     const biasParam = bias ? `&lat=${bias.lat}&lon=${bias.lon}` : '';
     const data = await getJson<{ results: SearchResult[] }>(
       `/api/search?q=${encodeURIComponent(q)}${biasParam}`,
-      signal
+      signal,
+      SEARCH_TIMEOUT_MS
     );
     return data.results;
   },
@@ -279,7 +328,8 @@ export const api = {
     try {
       const data = await getJson<{ results: SearchResult[] }>(
         `/api/geocode?q=${encodeURIComponent(q)}${biasParam}`,
-        signal
+        signal,
+        GEOCODE_TIMEOUT_MS
       );
       return data.results ?? [];
     } catch {

@@ -10,6 +10,7 @@ import { SearchResultItem } from './SearchResultItem';
 import { useGlobalSearch } from './useGlobalSearch';
 import type { GlobalSearchProps } from './types';
 import { t } from '../../lib/i18n';
+import { useApiRetrying } from '../../lib/useApiRetrying';
 
 export function GlobalSearch({
   bias,
@@ -25,6 +26,7 @@ export function GlobalSearch({
   onChooseOnMap,
 }: GlobalSearchProps) {
   const s = useGlobalSearch(bias, target);
+  const apiRetrying = useApiRetrying();
   const placeholder = placeholderProp ?? s.placeholder;
 
   return (
@@ -168,7 +170,13 @@ export function GlobalSearch({
           </>
         )}
 
-        {s.q.trim() && s.loading && <p className="global-search__status">{t("Searching…")}</p>}
+        {s.q.trim() && s.loading && (
+          <p className="global-search__status">
+            {apiRetrying
+              ? t("Still searching… the server is waking up, this can take a few seconds.")
+              : t("Searching…")}
+          </p>
+        )}
         {s.error && <p className="global-search__status global-search__status--err">{s.error}</p>}
         {s.q.trim() && !s.loading && !s.error && s.results.length === 0 && (
           <p className="global-search__status">{t("No results")}</p>
