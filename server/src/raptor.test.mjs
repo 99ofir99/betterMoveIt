@@ -34,6 +34,7 @@ function chainStore() {
     stopTripStart,
     stopTripTrip: Int32Array.from([0]),
     stopTripRow: Int32Array.from([0]),
+    stopTripRowAt: (i) => [0][i],
     stopTripDepAt: () => dep,
     lowerBoundStopTrip: (stop, t) => (stop === 2 && t <= dep ? 0 : stopTripStart[stop + 1]),
     tripRoute: Int32Array.from([0]),
@@ -139,6 +140,7 @@ function spliceStore() {
     stopTripStart,
     stopTripTrip: Int32Array.from(flat.map((x) => x.trip)),
     stopTripRow: Int32Array.from(flat.map((x) => x.row)),
+    stopTripRowAt: (idx) => flat[idx].row,
     stopTripDepAt: (idx) => flat[idx].dep,
     lowerBoundStopTrip: (stop, t) => {
       for (let i = stopTripStart[stop]; i < stopTripStart[stop + 1]; i++) if (flat[i].dep >= t) return i;

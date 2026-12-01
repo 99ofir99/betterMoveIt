@@ -100,9 +100,13 @@ export function FrequentDestinationCard({ dest, onTap, onPickTime, onLiveBoardin
     durationMin,
     boardingStop,
     pending,
+    usual,
   } = dest;
-  // Skeleton until we know where the user is and have a trip to show.
-  const skeleton = Boolean(pending) || (loading && !journey);
+  // Whole-card skeleton only until we know where the user is (they may be standing at
+  // the destination). After that the card fills in piece by piece: the destination
+  // name at once, the route remembered from last time, then the fresh times.
+  const skeleton = Boolean(pending);
+  const planning = loading && !journey;
 
   // Same-day trip many hours away (Saturday 18:39 planned at 00:35): name the day.
   const farDay =
@@ -140,12 +144,12 @@ export function FrequentDestinationCard({ dest, onTap, onPickTime, onLiveBoardin
           onTap();
         }
       }}
+      aria-busy={skeleton || loading || undefined}
       aria-label={
         skeleton
           ? t('Planning route…')
           : t('Quick trip to {name}', { name: displayPlaceLabel(place.label) })
       }
-      aria-busy={skeleton || undefined}
     >
       <div className="fdcard__header">
         <span className="fdcard__label">{t("My Frequent Destination")}</span>
@@ -191,7 +195,30 @@ export function FrequentDestinationCard({ dest, onTap, onPickTime, onLiveBoardin
           <span className="fdcard__to-name">{displayPlaceLabel(place.label)}</span>
         </p>
 
-        {journey && (
+        {planning && (
+          <div aria-hidden="true">
+            <span className="fdcard__skel fdcard__skel--line" />
+            <span className="fdcard__skel fdcard__skel--legs" />
+            <span className="fdcard__skel fdcard__skel--short" />
+          </div>
+        )}
+
+        {journey && usual && (
+          <>
+            {durationMin !== null && (
+              <p className="fdcard__time">
+                <strong>{t('About {n} min', { n: durationMin })}</strong>
+              </p>
+            )}
+            <LegChips journey={journey} />
+            <div className="fdcard__leaves-block" aria-live="polite">
+              <span className="fdcard__skel fdcard__skel--short" aria-hidden="true" />
+              <p className="fdcard__acc-caption">{t('Updating times…')}</p>
+            </div>
+          </>
+        )}
+
+        {journey && !usual && (
           <>
             <p className="fdcard__time">
               {durationMin !== null && <strong>{t('{n} min', { n: durationMin })}</strong>}

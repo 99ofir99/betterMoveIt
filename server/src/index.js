@@ -13,6 +13,7 @@ import { applyVehicleEtas } from './vehicleEta.js';
 import { vehicleRoute } from './vehicleRoute.js';
 import { assignLiveToGroups } from './liveAssign.js';
 import { isLightRailOperator } from './lightRailBrand.js';
+import { matchesAllWords, nameNearPlaceSearch, normalizePlaceQuery } from './placeSplit.js';
 import {
   buildAccuracyFields,
   distanceToPolyline,
@@ -566,6 +567,8 @@ function plannedRidesLive(journeys, dateInt, live) {
 
 app.post('/api/plan', safe(async (req, res) => {
   const { from, to, date, time } = req.body || {};
+  // Home card: only the soonest arrival, ~2 RAPTOR passes instead of ~15 (see plan()).
+  const quick = req.body?.quick === true;
   // Same range as the Settings slider; an unbounded value makes every search crawl.
   const maxWalk = Math.min(3000, Math.max(300, Number(req.body?.maxWalk) || 1200));
   if (!from || !to) return res.status(400).json({ error: 'from/to required' });
@@ -599,7 +602,9 @@ app.post('/api/plan', safe(async (req, res) => {
     b.lat.toFixed(4), b.lon.toFixed(4), b.name ?? '',
     dateInt, Math.floor(seconds / 60), maxWalk, time ? 1 : 0,
   ].join('|');
-  const cached = planCache.get(cacheKey);
+  // A quick ask is also answered by a full plan of the same trip (it holds more).
+  const cached =
+    planCache.get(cacheKey) ?? (quick ? planCache.get(`${cacheKey}|quick`) : undefined);
   if (cached && Date.now() - cached.at < PLAN_CACHE_MS) {
     return res.json({ ...cached.body, elapsedMs: 0, cached: true });
   }
@@ -616,6 +621,7 @@ app.post('/api/plan', safe(async (req, res) => {
     secondsSinceMidnight: seconds,
     maxWalkM: Number(maxWalk) || 1200,
     live,
+    quick,
   });
 
   // Depart-now only: if nothing left tonight, roll to tomorrow morning so the
@@ -641,6 +647,7 @@ app.post('/api/plan', safe(async (req, res) => {
       dow: nextDow,
       secondsSinceMidnight: 4 * 3600,
       maxWalkM: Number(maxWalk) || 1200,
+      quick,
     });
     usedNextDay = Boolean(result.journeys?.length);
     if (usedNextDay) serviceDateInt = nextDateInt;
@@ -655,7 +662,7 @@ app.post('/api/plan', safe(async (req, res) => {
     serviceDate: serviceDateInt,
     query: { from: a, to: b, dateInt, seconds, dow, maxWalk: Number(maxWalk) || 1200 },
   };
-  rememberPlan(cacheKey, body);
+  rememberPlan(quick ? `${cacheKey}|quick` : cacheKey, body);
   res.json({ ...body, elapsedMs: Date.now() - t0 });
 }));
 
@@ -706,14 +713,14 @@ function photonLabel(p = {}) {
   return out.slice(0, 3).join(', ');
 }
 
-async function photonSearch(q, lat, lon) {
+async function photonSearch(q, lat, lon, max = 5) {
   // bbox = Israel and the West Bank; Photon has no country filter.
-  let url = `https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=8&bbox=34.2,29.4,35.95,33.4`;
+  let url = `https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=${max + 3}&bbox=34.2,29.4,35.95,33.4`;
   if (lat != null && lon != null) url += `&lat=${lat}&lon=${lon}`;
   const json = await fetchJsonTimeout(url);
   return (json.features ?? [])
     .filter((f) => !f.properties?.countrycode || f.properties.countrycode === 'IL' || f.properties.countrycode === 'PS')
-    .slice(0, 5)
+    .slice(0, max)
     .map((f) => ({
       kind: 'place',
       name: photonLabel(f.properties),
@@ -750,8 +757,39 @@ async function esriAddressSearch(q, lat, lon) {
     .filter((r) => r.name && Number.isFinite(r.lat) && Number.isFinite(r.lon));
 }
 
+/** Best Esri match for a place phrase (the anchor of a "name + place" query). */
+async function esriAnchor(place, lat, lon) {
+  let url =
+    'https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/findAddressCandidates' +
+    `?SingleLine=${encodeURIComponent(place)}&f=json&countryCode=ISR&langCode=HE&maxLocations=1`;
+  if (lat != null && lon != null) url += `&location=${lon},${lat}`;
+  const c = (await fetchJsonTimeout(url, 4000)).candidates?.[0];
+  if (!c) return null;
+  return { lat: Number(c.location?.y), lon: Number(c.location?.x), score: Number(c.score) || 0, name: c.address };
+}
+
+/** Places called `name` around a point: Photon and Esri side by side. */
+async function placesNamedNear(name, lat, lon) {
+  const esriUrl =
+    'https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/findAddressCandidates' +
+    `?SingleLine=${encodeURIComponent(name)}&f=json&countryCode=ISR&langCode=HE&maxLocations=5` +
+    `&location=${lon},${lat}&outFields=Addr_type`;
+  const [photon, esri] = await Promise.all([
+    photonSearch(name, lat, lon, 12).catch(() => []),
+    fetchJsonTimeout(esriUrl, 4000)
+      .then((j) =>
+        (j.candidates ?? [])
+          .filter((c) => c.attributes?.Addr_type === 'POI')
+          .map((c) => ({ kind: 'place', name: c.address, lat: Number(c.location?.y), lon: Number(c.location?.x) }))
+      )
+      .catch(() => []),
+  ]);
+  return [...photon, ...esri];
+}
+
 app.get('/api/geocode', async (req, res) => {
-  const q = String(req.query.q || '').trim();
+  // iPhone's Hebrew keyboard types ׳ (geresh); OSM names use ' — "ג׳ירף" found nothing.
+  const q = normalizePlaceQuery(req.query.q);
   if (!q) return res.json({ results: [] });
   const latN = req.query.lat ? Number(req.query.lat) : NaN;
   const lonN = req.query.lon ? Number(req.query.lon) : NaN;
@@ -765,6 +803,13 @@ app.get('/api/geocode', async (req, res) => {
 
   let results = null;
   const errors = [];
+  // "ג'ירף צומת סביון": the restaurant near the junction (see placeSplit.js).
+  const split = HAS_NUMBER.test(q)
+    ? Promise.resolve([])
+    : nameNearPlaceSearch(q, {
+        anchor: (place) => esriAnchor(place, lat, lon),
+        near: placesNamedNear,
+      }).catch(() => []);
   const esri = HAS_NUMBER.test(q)
     ? esriAddressSearch(q, lat, lon).catch((e) => {
         errors.push(`esri: ${e.message || e}`);
@@ -790,8 +835,13 @@ app.get('/api/geocode', async (req, res) => {
       errors.push(`photon: ${e.message || e}`);
     }
   }
-  const addresses = await esri;
-  if (addresses.length) results = [...addresses, ...(results ?? [])].slice(0, 6);
+  const [addresses, nearPlace] = await Promise.all([esri, split]);
+  // Name-near-place hits go first only when no result matched the whole query
+  // ("קניון עזריאלי" finds the mall itself; "ג'ירף צומת סביון" finds nothing whole).
+  const wholeMatch = (results ?? []).some((r) => matchesAllWords(r.name, q));
+  const first = wholeMatch ? addresses : [...addresses, ...nearPlace];
+  const last = wholeMatch ? nearPlace : [];
+  if (first.length || last.length) results = [...first, ...(results ?? []), ...last].slice(0, 6);
   if (!results) return res.status(502).json({ error: 'geocode failed', detail: errors.join('; ') });
   if (geocodeCache.size > 2000) geocodeCache.clear();
   geocodeCache.set(key, { at: Date.now(), results });

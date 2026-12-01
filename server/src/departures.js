@@ -28,7 +28,7 @@ function collectDepartures(store, stopIdx, dateInt, dow, seconds, horizon, dayOf
     const absDep = dep + dayOffsetSec;
     if (absDep > absNow + horizon) break;
     const trip = store.stopTripTrip[day.pos[idx]];
-    const eta = liveEntry(store, live, trip, store.stopTripRow[day.pos[idx]], dateInt);
+    const eta = liveEntry(store, live, trip, store.stopTripRowAt(day.pos[idx]), dateInt);
     // Gone already (it may have run early), or untracked and past its time.
     if (eta?.passed) continue;
     if (absDep < absNow && !eta) continue;
@@ -138,7 +138,7 @@ export function nextForRouteAtStop(store, stopIdx, routeIdx, clock, limit = 5, d
       if (store.tripRoute[trip] !== routeIdx) continue;
       if (dirFilter !== null && store.tripDirection[trip] !== dirFilter) continue;
       const dep = store.dayStopTripDepAt(day, idx);
-      const eta = liveEntry(store, live, trip, store.stopTripRow[day.pos[idx]], dInt);
+      const eta = liveEntry(store, live, trip, store.stopTripRowAt(day.pos[idx]), dInt);
       if (eta?.passed) continue;
       if (dep < fromSec && !eta) continue;
       const delaySec = eta ? eta.delaySec : 0;
@@ -190,7 +190,7 @@ export function nextDepartureAtStop(store, stopIdx, { dateInt, seconds, dow }, m
     const fromSec = d === 0 ? seconds : 0;
     const active = new Map();
     for (let idx = a; idx < b; idx++) {
-      const dep = store.stDeparture[store.stopTripRow[idx]];
+      const dep = store.stDeparture[store.stopTripRowAt(idx)];
       if (dep < fromSec) continue;
       const trip = store.stopTripTrip[idx];
       const svc = store.tripService[trip];
@@ -244,7 +244,7 @@ export function routeTimetableAtStop(store, stopIdx, routeIdx, { dateInt, second
     const trip = store.stopTripTrip[idx];
     if (store.tripRoute[trip] !== routeIdx) continue;
     if (dirFilter !== null && store.tripDirection[trip] !== dirFilter) continue;
-    const dep = store.stDeparture[store.stopTripRow[idx]];
+    const dep = store.stDeparture[store.stopTripRowAt(idx)];
     // Today: yesterday's after-midnight trips (24:xx+) that are still ahead.
     if (dayOffset === 0 && dep >= DAY_SEC && dep - DAY_SEC >= fromSec && dep - DAY_SEC < 6 * 3600) {
       if (isOn(store.tripService[trip], addDaysDateInt(dateInt, -1), (dow + 6) % 7)) {
