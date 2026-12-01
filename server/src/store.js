@@ -185,34 +185,41 @@ export class TransitStore {
     this.serviceIndexById = new Map(svc.order.map((id, i) => [id, i]));
 
     // ---- stop_times
-    // Keep the file Buffer alive and view into it — Buffer#slice / ArrayBuffer#slice
-    // would double ~175MB of timetable data and blow past free-tier RAM.
-    const stBuf = fs.readFileSync(path.join(dir, 'stop_times.bin'));
-    this._stopTimesBuf = stBuf;
-    const stTripCount = stBuf.readUInt32LE(0);
-    const stRows = stBuf.readUInt32LE(4);
-    let off = 16;
-    const take = (Ctor, count) => {
-      const bytes = count * Ctor.BYTES_PER_ELEMENT;
-      const byteOffset = stBuf.byteOffset + off;
-      let arr;
-      if (byteOffset % Ctor.BYTES_PER_ELEMENT !== 0) {
-        // An odd row count leaves the Uint16 seq column ending off a 4-byte boundary,
-        // so the Float32 column after it cannot be viewed in place: copy just that one.
-        arr = new Ctor(count);
-        new Uint8Array(arr.buffer).set(stBuf.subarray(off, off + bytes));
-      } else {
-        arr = new Ctor(stBuf.buffer, byteOffset, count);
-      }
-      off += bytes;
-      return arr;
-    };
-    this.tripStopStart = take(Int32Array, stTripCount + 1);
-    this.stStopIdx = take(Int32Array, stRows);
-    this.stArrival = take(Int32Array, stRows);
-    this.stDeparture = take(Int32Array, stRows);
-    this.stSeq = take(Uint16Array, stRows);
-    this.stDist = take(Float32Array, stRows);
+    // Read each column into its own typed array straight from the file, so the
+    // process never holds the whole ~180MB file plus copies, and the unused seq
+    // column (~20MB) is skipped. Free-tier RAM (512MB) is the constraint here.
+    const stFd = fs.openSync(path.join(dir, 'stop_times.bin'), 'r');
+    try {
+      const head = Buffer.alloc(16);
+      fs.readSync(stFd, head, 0, 16, 0);
+      const stTripCount = head.readUInt32LE(0);
+      const stRows = head.readUInt32LE(4);
+      let off = 16;
+      const take = (Ctor, count) => {
+        const arr = new Ctor(count);
+        const bytes = count * Ctor.BYTES_PER_ELEMENT;
+        const view = new Uint8Array(arr.buffer, 0, bytes);
+        // readSync reads at most 2GB per call; loop for short reads.
+        for (let done = 0; done < bytes; ) {
+          const n = fs.readSync(stFd, view, done, bytes - done, off + done);
+          if (n <= 0) throw new Error('stop_times.bin: unexpected end of file');
+          done += n;
+        }
+        off += bytes;
+        return arr;
+      };
+      const skip = (Ctor, count) => {
+        off += count * Ctor.BYTES_PER_ELEMENT;
+      };
+      this.tripStopStart = take(Int32Array, stTripCount + 1);
+      this.stStopIdx = take(Int32Array, stRows);
+      this.stArrival = take(Int32Array, stRows);
+      this.stDeparture = take(Int32Array, stRows);
+      skip(Uint16Array, stRows); // stop_sequence: not used by the server
+      this.stDist = take(Float32Array, stRows);
+    } finally {
+      fs.closeSync(stFd);
+    }
 
     // ---- shapes: keep only the small per-shape index in RAM; read point
     // ranges from disk on demand so the national feed fits free-tier memory.
@@ -259,8 +266,10 @@ export class TransitStore {
     const total = start[this.stopCount];
 
     // Entries encode (trip, stop_times row). Departure is read from stDeparture
-    // via stopTripRow so we don't keep a third 9.6M Int32 copy (~38MB).
+    // via stopTripRowAt so we don't keep a third 9.6M Int32 copy (~38MB).
     const entryTrip = new Int32Array(total);
+    // The row is stored as the stop's position inside its trip (row − trip's first row):
+    // a Uint16 instead of an Int32 saves ~20MB on the 7-day store.
     const entryRow = new Int32Array(total);
     const cursor = Int32Array.from(start.subarray(0, this.stopCount));
     const depAt = (idx) => this.stDeparture[entryRow[idx]];
@@ -305,13 +314,24 @@ export class TransitStore {
 
     this.stopTripStart = start;
     this.stopTripTrip = entryTrip;
-    this.stopTripRow = entryRow;
+    const off = new Uint16Array(total);
+    for (let i = 0; i < total; i++) {
+      const k = entryRow[i] - this.tripStopStart[entryTrip[i]];
+      if (k < 0 || k > 0xffff) throw new Error(`trip ${entryTrip[i]} has more than 65535 stops`);
+      off[i] = k;
+    }
+    this.stopTripOff = off;
     this.buildMs = Date.now() - t0;
   }
 
   /** Departure seconds for an entry in the stop→trip index. */
+  /** stop_times row of an entry in the full stop→trip index. */
+  stopTripRowAt(idx) {
+    return this.tripStopStart[this.stopTripTrip[idx]] + this.stopTripOff[idx];
+  }
+
   stopTripDepAt(idx) {
-    return this.stDeparture[this.stopTripRow[idx]];
+    return this.stDeparture[this.stopTripRowAt(idx)];
   }
 
   /**
@@ -369,8 +389,9 @@ export class TransitStore {
     }
     start[this.stopCount] = total;
 
-    const trips = new Int32Array(total);
-    const rows = new Int32Array(total);
+    // One entry per active stop-visit: its position in the full stop→trip index
+    // (trip and row are read from there). Half the RAM of separate trip/row arrays.
+    const pos = new Int32Array(total);
     let cursor = 0;
     for (let stop = 0; stop < this.stopCount; stop++) {
       const a = this.stopTripStart[stop];
@@ -378,13 +399,11 @@ export class TransitStore {
       for (let idx = a; idx < b; idx++) {
         const trip = this.stopTripTrip[idx];
         if (!activeSvc[this.tripService[trip]]) continue;
-        trips[cursor] = trip;
-        rows[cursor] = this.stopTripRow[idx];
-        cursor++;
+        pos[cursor++] = idx;
       }
     }
 
-    const day = { key, dateInt, dow, start, trips, rows, activeSvc, total };
+    const day = { key, dateInt, dow, start, pos, activeSvc, total };
     this._dayIndexes.set(key, day);
     return day;
   }
@@ -407,29 +426,26 @@ export class TransitStore {
       if (this.serviceActive(i, dateInt, dow)) activeSvc[i] = 1;
     }
     const start = new Int32Array(this.stopCount + 1);
-    const tripsList = [];
-    const rowsList = [];
+    const posList = [];
     for (let stop = 0; stop < this.stopCount; stop++) {
-      start[stop] = tripsList.length;
+      start[stop] = posList.length;
       const b = this.stopTripStart[stop + 1];
       // Slices are sorted by departure, so the ≥ 24:00 entries are the tail.
       for (let idx = this.lowerBoundStopTrip(stop, DAY_SEC); idx < b; idx++) {
         const trip = this.stopTripTrip[idx];
         if (!activeSvc[this.tripService[trip]]) continue;
-        tripsList.push(trip);
-        rowsList.push(this.stopTripRow[idx]);
+        posList.push(idx);
       }
     }
-    start[this.stopCount] = tripsList.length;
+    start[this.stopCount] = posList.length;
     const day = {
       key,
       dateInt,
       dow,
       start,
-      trips: Int32Array.from(tripsList),
-      rows: Int32Array.from(rowsList),
+      pos: Int32Array.from(posList),
       activeSvc,
-      total: tripsList.length,
+      total: posList.length,
       overflow: true,
     };
     while (this._overflowIndexes.size >= 2) {
@@ -441,7 +457,7 @@ export class TransitStore {
 
   /** Departure seconds for an entry in a day-filtered stop→trip index. */
   dayStopTripDepAt(day, idx) {
-    return this.stDeparture[day.rows[idx]];
+    return this.stDeparture[this.stopTripRowAt(day.pos[idx])];
   }
 
   /** First day-index entry at `stop` with dep >= timeSec. */
@@ -901,6 +917,8 @@ export class TransitStore {
     // when the plain text misses, compare without them.
     const skel = hebrewSkeleton(q);
     const useSkel = skel.length >= 4 && skel !== q;
+    const code = query.trim();
+    const isCode = /^\d{2,6}$/.test(code);
     const scored = [];
     for (let i = 0; i < this.stopCount; i++) {
       // Match the local name and the English translation so either language works.
@@ -910,7 +928,8 @@ export class TransitStore {
       const lowerEn = this._stopSearchKeysEn[i];
       let best = Infinity;
       // Tier 0: exact name. Tier 1: prefix. Tier 2: substring anywhere.
-      if (lowerName === q || lowerEn === q) best = 0;
+      // The number on the stop sign (Moovit finds stops by it too).
+      if (lowerName === q || lowerEn === q || (isCode && this.stopCode[i] === code)) best = 0;
       else if (lowerName.startsWith(q) || lowerEn.startsWith(q)) best = 1;
       else if (lowerName.includes(q) || lowerEn.includes(q)) best = 2;
       else if (useSkel && this._stopSearchSkeletons[i].includes(skel)) best = 2;

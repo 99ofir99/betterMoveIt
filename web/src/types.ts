@@ -379,6 +379,8 @@ export interface VehiclePosition {
   bearing?: number;
   speed?: number;
   timestamp: number;
+  /** When MOT answered the request that carried this fix (raw feed); see vehicleAge.ts. */
+  feedAt?: number;
   stopCode?: string;
   /** 'tram' for light rail (Tevel R1/R3); absent for buses. */
   mode?: 'tram';

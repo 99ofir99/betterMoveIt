@@ -17,7 +17,7 @@ import { journeyLiveKeys, liveJourney } from './liveJourney';
 import { tripLiveKey } from './tripLive';
 import { minutesUntilDepart, secondsSinceLocalMidnight } from './format';
 import { dayOffsetOf, journeyHasDeparted, markNextDay, tagServiceDate } from './journeyStale';
-import type { Journey, LatLon, Place, TransitLeg } from '../types';
+import type { Journey, LatLon, PlanResponse, Place, TransitLeg } from '../types';
 import type { FrequentDestResult } from '../components/home/types';
 import { getLocale } from './i18n';
 import { isAtDestination, pickFrequentDestination } from './atDestination';
@@ -115,6 +115,16 @@ const emptyDerived = {
 
 function placeKey(p: Place): string {
   return `${p.lat},${p.lon}`;
+}
+
+/** Same rides at the same times (a quick and a full plan of one trip). */
+function sameTrip(a: Journey, b: Journey | null): boolean {
+  if (!b) return false;
+  const key = (j: Journey) =>
+    j.legs
+      .map((l) => (l.mode === 'transit' ? `${l.route.index ?? l.route.shortName}@${l.departure}` : 'w'))
+      .join('>') + `|${j.arrivalSeconds}`;
+  return key(a) === key(b);
 }
 
 function samePlace(a: Place, b: Place): boolean {
@@ -227,15 +237,26 @@ export function useFrequentDestination(
     // Soft refresh: keep showing the last journey instead of flipping to
     // "Planning route…" when we already have a plan for this destination.
     // Reopening the app at the same spot: show the trip planned last time (its bus
-    // has not left yet) right away; the fresh plan below replaces it.
+    // has not left yet) right away. An older one still shows its route ("usual"),
+    // without times, so the card is never empty while the server plans.
     const remembered = loadHomeCardTrip(destSnap, planOrigin);
     setResult((prev) => {
-      if (prev && samePlace(prev.place, destSnap) && prev.journey) {
+      if (prev && samePlace(prev.place, destSnap) && prev.journey && !prev.usual) {
         return prev;
       }
+      if (remembered?.fresh) {
+        journeyRef.current = remembered.journey;
+        return { place: destSnap, journey: remembered.journey, loading: false, ...deriveDisplay(remembered.journey) };
+      }
       if (remembered) {
-        journeyRef.current = remembered;
-        return { place: destSnap, journey: remembered, loading: false, ...deriveDisplay(remembered) };
+        return {
+          place: destSnap,
+          journey: remembered.journey,
+          loading: true,
+          usual: true,
+          ...emptyDerived,
+          durationMin: Math.round(remembered.journey.durationSec / 60),
+        };
       }
       return prev
         ? { ...prev, place: destSnap, loading: true }
@@ -247,48 +268,75 @@ export function useFrequentDestination(
           };
     });
 
-    api
-      .plan(planOrigin, destSnap, {}, ctrl.signal)
-      .then(async (res) => {
+    const pickJourney = (res: PlanResponse): Journey | null => {
+      // Fastest = earliest arrival (same default as results).
+      const planned = res.serviceDate
+        ? tagServiceDate(res.journeys, res.serviceDate)
+        : res.nextDay
+          ? markNextDay(res.journeys)
+          : res.journeys;
+      return sortJourneys(planned.map(normalizeJourneyTiming), 'fastest')[0] ?? null;
+    };
+
+    /** Show a planned trip at once (timetable), then its live delay when that lands. */
+    const show = async (journey: Journey | null): Promise<'shown' | 'skipped'> => {
+      if (isAtDestination(planOrigin, destSnap, journey)) {
+        journeyRef.current = null;
+        walkable.add(placeKey(destSnap));
+        setSkipTick((n) => n + 1);
+        return 'skipped';
+      }
+      journeyRef.current = journey;
+      if (journey) {
+        saveHomeCardTrip({ place: destSnap, origin: planOrigin, journey, savedAt: Date.now() });
+      }
+      const derived = journey ? deriveDisplay(journey) : { ...emptyDerived };
+      setResult({ place: destSnap, journey, loading: false, ...derived });
+      if (!journey) return 'shown';
+      const live = await withLiveDelays(journey, ctrl.signal);
+      if (ctrl.signal.aborted || journeyRef.current !== journey) return 'shown';
+      liveRef.current = live;
+      liveOf.current = journey;
+      setResult((prev) =>
+        prev && prev.journey === journey ? { ...prev, ...deriveDisplay(live) } : prev
+      );
+      return 'shown';
+    };
+
+    // Two steps: a quick plan (only the soonest arrival, ~10x less server work) fills
+    // the card in about a second; the full plan follows and replaces it only if it
+    // found a better trip. The full plan also warms the server cache, so tapping the
+    // card opens the results at once.
+    void (async () => {
+      let quickJourney: Journey | null = null;
+      let quickShown = false;
+      try {
+        const quick = await api.plan(planOrigin, destSnap, { quick: true }, ctrl.signal);
         if (ctrl.signal.aborted) return;
-        // Fastest = earliest arrival (same default as results).
-        const planned = res.serviceDate
-          ? tagServiceDate(res.journeys, res.serviceDate)
-          : res.nextDay
-            ? markNextDay(res.journeys)
-            : res.journeys;
-        const ranked = sortJourneys(planned.map(normalizeJourneyTiming), 'fastest');
-        const journey: Journey | null = ranked[0] ?? null;
-        if (isAtDestination(planOrigin, destSnap, journey)) {
-          journeyRef.current = null;
-          walkable.add(placeKey(destSnap));
-          setSkipTick((n) => n + 1);
-          return;
+        quickJourney = pickJourney(quick);
+        if (quickJourney) {
+          if ((await show(quickJourney)) === 'skipped') return;
+          quickShown = true;
         }
-        journeyRef.current = journey;
-        if (journey) {
-          saveHomeCardTrip({ place: destSnap, origin: planOrigin, journey, savedAt: Date.now() });
+      } catch {
+        if (ctrl.signal.aborted) return;
+      }
+      try {
+        const full = await api.plan(planOrigin, destSnap, {}, ctrl.signal);
+        if (ctrl.signal.aborted) return;
+        const journey = pickJourney(full);
+        // Same trip as the quick answer: keep it (and its live time) as shown.
+        if (quickShown && journey && sameTrip(journey, quickJourney)) return;
+        if (quickShown && !journey) return;
+        await show(journey);
+      } catch {
+        if (!ctrl.signal.aborted && !quickShown) {
+          setResult((prev) =>
+            prev ? { ...prev, loading: false, pending: false, ...(prev.usual ? { journey: null, usual: false } : {}) } : null
+          );
         }
-
-        // Show the scheduled time now; the live board (SIRI / GPS overlay, up to
-        // several seconds) only refines "leaves in" when it lands.
-        const derived = journey ? deriveDisplay(journey) : { ...emptyDerived };
-        setResult({ place: destSnap, journey, loading: false, ...derived });
-
-        if (!journey) return;
-        const live = await withLiveDelays(journey, ctrl.signal);
-        if (ctrl.signal.aborted || journeyRef.current !== journey) return;
-        liveRef.current = live;
-        liveOf.current = journey;
-        setResult((prev) =>
-          prev && prev.journey === journey ? { ...prev, ...deriveDisplay(live) } : prev
-        );
-      })
-      .catch(() => {
-        if (!ctrl.signal.aborted) {
-          setResult((prev) => (prev ? { ...prev, loading: false, pending: false } : null));
-        }
-      });
+      }
+    })();
 
     // Refresh the live times every 25s; re-plan only once the planned bus has left
     // (a tracked bus: when it really left the stop, which may be after its timetable time).

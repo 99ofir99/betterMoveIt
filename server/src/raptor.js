@@ -84,7 +84,7 @@ function routesServingStops(s, stopIds, day) {
       const start = day.start[stop];
       const end = day.start[stop + 1];
       for (let idx = start; idx < end; idx++) {
-        out.add(s.tripRoute[day.trips[idx]]);
+        out.add(s.tripRoute[s.stopTripTrip[day.pos[idx]]]);
       }
     } else {
       const start = s.stopTripStart[stop];
@@ -183,7 +183,12 @@ export class JourneyPlanner {
    *   the rider gets to the stop, and counts a late bus's lateness in what it connects to.
    *   Leg times in the answer stay the timetable's; the app adds the live delay on top.
    */
-  plan({ from, to, dateInt, dow, secondsSinceMidnight, maxWalkM = 1200, walkSpeedMps = 1.35, live = null }) {
+  /**
+   * `quick`: just the leave-now search (plus one light-rail try), no later departures,
+   * ban-sets or corridor siblings. ~2 RAPTOR passes instead of ~15, for the home card,
+   * which shows only the soonest arrival (the full plan follows in the background).
+   */
+  plan({ from, to, dateInt, dow, secondsSinceMidnight, maxWalkM = 1200, walkSpeedMps = 1.35, live = null, quick = false }) {
     const s = this.store;
     const t0 = Date.now();
     this.walkSpeedMps = walkSpeedMps;
@@ -325,7 +330,7 @@ export class JourneyPlanner {
     // 2) Force different corridors by banning routes from the primary path.
     //    Fixed +15/+30 offsets often reboard the same first bus; bans find real variety.
     const primary = journeys[0];
-    if (primary && journeys.length < MAX_RESULTS) {
+    if (!quick && primary && journeys.length < MAX_RESULTS) {
       const primaryRoutes = primary.legs
         .filter((l) => l.mode === 'transit')
         .map((l) => l.route.index)
@@ -361,7 +366,7 @@ export class JourneyPlanner {
     if (cursor == null) cursor = secondsSinceMidnight;
     else cursor += 60;
     const profileHorizon = secondsSinceMidnight + 4 * 3600;
-    for (let i = 0; i < 10 && journeys.length < MAX_RESULTS && cursor <= profileHorizon && !overBudget(); i++) {
+    for (let i = 0; !quick && i < 10 && journeys.length < MAX_RESULTS && cursor <= profileHorizon && !overBudget(); i++) {
       const later = this.planOnce({ ...ctx, departAt: cursor });
       if (!later?.journey) break;
       const before = journeys.length;
@@ -441,12 +446,12 @@ export class JourneyPlanner {
         seenFeeder.add(fr);
         feeders.push({ route: fr, departAt: j.departSeconds });
       }
-      for (const f of feeders.slice(0, 4)) {
+      for (const f of feeders.slice(0, quick ? 0 : 4)) {
         if (railFirstRoutes.has(f.route)) continue;
         tryRail(f.departAt, f.route);
       }
 
-      if (!hadRail) {
+      if (!hadRail && !quick) {
         let railCursor = firstBoardSec(railJ);
         if (railCursor == null) railCursor = secondsSinceMidnight + 20 * 60;
         else railCursor += 60;
@@ -552,7 +557,7 @@ export class JourneyPlanner {
     // Siblings are handed out round-robin (each card's best sibling first) so a
     // bus card with many parallels cannot use up the budget before the tram
     // card gets its R1 next to R3.
-    const altBudget = MAX_RESULTS + CORRIDOR_ALT_LIMIT - pruned.length;
+    const altBudget = quick ? 0 : MAX_RESULTS + CORRIDOR_ALT_LIMIT - pruned.length;
     const altLists = pruned.map((j) =>
       altBudget > 0
         ? this.findLastLegCorridorAlts(j, { egressByStop, activeService, day, s })
@@ -684,9 +689,9 @@ export class JourneyPlanner {
     const boardRowBuf = this._boardRowBuf;
     const boardGenBuf = this._boardGenBuf;
     const dayStart = day?.start;
-    const dayTrips = day?.trips;
-    const dayRows = day?.rows;
-    const useDay = Boolean(dayStart && dayTrips && dayRows);
+    // Day index entries are positions in the full stop→trip index (one array, not two).
+    const dayPos = day?.pos;
+    const useDay = Boolean(dayStart && dayPos);
     // Live view (see plan()): per-trip delay and distance driven, or null.
     const liveDelay = useDay && live ? live.delay : null;
     const liveDist = liveDelay ? live.dist : null;
@@ -857,11 +862,11 @@ export class JourneyPlanner {
         for (let idx = start; idx < end; idx++) {
           const dep = useDay ? s.dayStopTripDepAt(day, idx) : s.stopTripDepAt(idx);
           if (dep >= boardDepCap) break;
-          const trip = useDay ? dayTrips[idx] : s.stopTripTrip[idx];
+          const trip = s.stopTripTrip[useDay ? dayPos[idx] : idx];
           if (banned && banned.has(s.tripRoute[trip])) continue;
           if (!useDay && activeService && !activeService[s.tripService[trip]]) continue;
 
-          const row = useDay ? dayRows[idx] : s.stopTripRow[idx];
+          const row = s.stopTripRowAt(useDay ? dayPos[idx] : idx);
           // Seconds a tracked bus runs late; what it reaches is reached that much later.
           let late = 0;
           if (liveDelay) {
@@ -1152,7 +1157,7 @@ export class JourneyPlanner {
     const arrivalCap = last.arrival + CORRIDOR_ARRIVAL_SLACK_SEC;
     /** @type {Map<string, { routeIdx: number, trip: number, boardStop: number, boardRow: number, alightStop: number, alightRow: number, departure: number, arrival: number }>} */
     const bestByName = new Map();
-    const useDay = Boolean(day?.start && day?.trips && day?.rows);
+    const useDay = Boolean(day?.start && day?.pos);
 
     const depCap = readySec + 2.5 * 3600;
     for (const n of boardStops) {
@@ -1167,7 +1172,7 @@ export class JourneyPlanner {
       for (let idx = start; idx < end; idx++) {
         const dep = useDay ? s.dayStopTripDepAt(day, idx) : s.stopTripDepAt(idx);
         if (dep > depCap) break; // sorted by dep
-        const trip = useDay ? day.trips[idx] : s.stopTripTrip[idx];
+        const trip = s.stopTripTrip[useDay ? day.pos[idx] : idx];
         if (!useDay && activeService && !activeService[s.tripService[trip]]) continue;
         const routeIdx = s.tripRoute[trip];
         const cand = s.routeObject(routeIdx);
@@ -1178,7 +1183,7 @@ export class JourneyPlanner {
         const prev = bestByName.get(sn);
         if (prev && prev.departure <= dep) continue;
 
-        const row = useDay ? day.rows[idx] : s.stopTripRow[idx];
+        const row = s.stopTripRowAt(useDay ? day.pos[idx] : idx);
         const tEnd = s.tripStopStart[trip + 1];
         let hit = null;
         for (let r = row + 1; r < tEnd; r++) {

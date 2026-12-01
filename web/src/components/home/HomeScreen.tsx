@@ -70,7 +70,7 @@ export function HomeScreen({
             <FrequentDestinationCard
               key="frequent"
               dest={frequentDest}
-              onTap={() => onPlanTo(frequentDest.place, frequentDest.journey)}
+              onTap={() => onPlanTo(frequentDest.place, frequentDest.usual ? null : frequentDest.journey)}
               onPickTime={onPlanAtTime ? () => onPlanAtTime(frequentDest.place) : undefined}
               onLiveBoarding={(() => {
                 const stop = boardingStopOf(frequentDest.journey);

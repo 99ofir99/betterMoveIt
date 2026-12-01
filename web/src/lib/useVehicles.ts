@@ -5,11 +5,12 @@ import { api } from './api';
 import type { VehiclePosition } from '../types';
 
 /**
- * Client poll. The feed itself changes once a minute (one MOT snapshot a minute), and an
- * answer for the map's area is ~3,000 vehicles: every 5 s was a megabyte a minute of
- * mobile data and most of a small server's CPU for positions that had not changed.
+ * Client poll. The feed itself changes once a minute (one MOT snapshot a minute):
+ * every 5 s was mobile data and server CPU for positions that had not changed.
  */
 const POLL_MS = 15_000;
+/** One poll may not hang longer than this; the next one starts after it. */
+const POLL_TIMEOUT_MS = 20_000;
 /** Snap the bbox to a ~5 km grid so GPS jitter doesn't restart the poll. */
 const BBOX_GRID = 0.05;
 
@@ -17,7 +18,22 @@ function snap(v: number | undefined): number | undefined {
   return v == null ? v : Math.round(v / BBOX_GRID) * BBOX_GRID;
 }
 
-export function useVehicles(enabled: boolean, bbox?: [number, number, number, number] | null, routeId?: string | null) {
+/**
+ * `keys`: the lines to track (prioritizeVehicles keys). Sent to the server so it
+ * answers with those buses only instead of every bus in the box.
+ *
+ * Polls never overlap: the next one starts POLL_MS after the previous answer, and
+ * turning tracking off aborts the one in flight. Before (2026-12-01) a slow answer
+ * (10-25 s for ~600 KB of every bus around) let polls pile up every 5 s; turned off
+ * they kept running in the background and filled the browser's connections, so
+ * turning Live location back on waited behind them and found nothing.
+ */
+export function useVehicles(
+  enabled: boolean,
+  bbox?: [number, number, number, number] | null,
+  routeId?: string | null,
+  keys?: string[],
+) {
   const [vehicles, setVehicles] = useState<VehiclePosition[]>([]);
   const [configured, setConfigured] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -33,6 +49,7 @@ export function useVehicles(enabled: boolean, bbox?: [number, number, number, nu
   const b1 = snap(bbox?.[1]);
   const b2 = snap(bbox?.[2]);
   const b3 = snap(bbox?.[3]);
+  const keyList = keys?.length ? [...new Set(keys)].sort().join('\n') : '';
 
   useEffect(() => {
     if (!enabled) {
@@ -42,16 +59,21 @@ export function useVehicles(enabled: boolean, bbox?: [number, number, number, nu
       return;
     }
     let cancelled = false;
+    let timer = 0;
+    let ctrl: AbortController | null = null;
     if (!hasAnswerRef.current) setLoading(true);
     const snapped: [number, number, number, number] | undefined =
       b0 != null && b1 != null && b2 != null && b3 != null ? [b0, b1, b2, b3] : undefined;
-    // Never stack requests: on a slow server six polls used to queue up behind each other.
-    let inFlight = false;
+    const keyArr = keyList ? keyList.split('\n') : undefined;
     const load = async () => {
-      if (inFlight) return;
-      inFlight = true;
+      ctrl = new AbortController();
+      const c = ctrl;
+      const kill = window.setTimeout(() => c.abort(), POLL_TIMEOUT_MS);
       try {
-        const r = await api.vehicles({ bbox: snapped, routeId: routeId ?? undefined });
+        const r = await api.vehicles(
+          { bbox: snapped, routeId: routeId ?? undefined, keys: keyArr },
+          c.signal,
+        );
         if (cancelled) return;
         setConfigured(r.configured);
         setVehicles(r.vehicles);
@@ -60,20 +82,21 @@ export function useVehicles(enabled: boolean, bbox?: [number, number, number, nu
       } catch (e) {
         if (!cancelled) setError(String((e as Error).message ?? e));
       } finally {
-        inFlight = false;
+        window.clearTimeout(kill);
         if (!cancelled) {
           hasAnswerRef.current = true;
           setLoading(false);
+          timer = window.setTimeout(() => void load(), POLL_MS);
         }
       }
     };
     void load();
-    const t = setInterval(() => void load(), POLL_MS);
     return () => {
       cancelled = true;
-      clearInterval(t);
+      window.clearTimeout(timer);
+      ctrl?.abort();
     };
-  }, [enabled, b0, b1, b2, b3, routeId]);
+  }, [enabled, b0, b1, b2, b3, routeId, keyList]);
 
   return { vehicles, configured, error, updatedAt, loading };
 }

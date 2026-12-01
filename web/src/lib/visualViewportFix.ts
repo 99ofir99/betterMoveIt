@@ -19,7 +19,65 @@ export function viewportGap(layoutHeight: number, visibleHeight: number, offsetT
   return gap;
 }
 
+/** iPhone / iPad (iPadOS reports itself as a Mac with touch). */
+export function isAppleMobile(ua: string, maxTouchPoints: number): boolean {
+  return /iPad|iPhone|iPod/.test(ua) || (/Macintosh/.test(ua) && maxTouchPoints > 1);
+}
+
+/**
+ * Pure: how many pixels short of the physical screen the installed iPhone app's
+ * layout is, or 0. iOS 26 lays a home-screen web app out shorter than the screen
+ * by about the status-bar height, so everything pinned to the bottom (tab bar,
+ * sheets) floats above a black band. Safari tabs are not affected.
+ */
+export function iosStandaloneGap(
+  layoutHeight: number,
+  layoutWidth: number,
+  screenWidth: number,
+  screenHeight: number,
+): number {
+  const portrait = layoutHeight >= layoutWidth;
+  const full = portrait ? Math.max(screenWidth, screenHeight) : Math.min(screenWidth, screenHeight);
+  const gap = Math.round(full - layoutHeight);
+  return gap >= 8 && gap <= 120 ? gap : 0;
+}
+
+function isStandalone(): boolean {
+  return (
+    (navigator as Navigator & { standalone?: boolean }).standalone === true ||
+    window.matchMedia?.('(display-mode: standalone)').matches === true
+  );
+}
+
+/** Installed iPhone app: stretch the app box to the full screen height. */
+function installIosStandaloneFix(): void {
+  if (!isStandalone()) return;
+  const root = document.documentElement;
+  const update = () => {
+    const h = Math.min(window.innerHeight, root.clientHeight || window.innerHeight);
+    const gap = iosStandaloneGap(h, window.innerWidth, screen.width, screen.height);
+    if (gap > 0) {
+      root.style.setProperty('--ios-full-h', `${h + gap}px`);
+      root.style.setProperty('--ios-gap-h', `${gap}px`);
+      root.classList.add('ios-gap');
+    } else {
+      root.classList.remove('ios-gap');
+    }
+  };
+  window.addEventListener('resize', update);
+  window.addEventListener('orientationchange', () => window.setTimeout(update, 300));
+  document.addEventListener('visibilitychange', update);
+  update();
+}
+
 export function installVisualViewportFix(): void {
+  // The Android fix below is wrong on iPhone: there the visible area is reported shorter
+  // than the layout even with no keyboard, so it shrank the app (black strip under the tab
+  // bar) and its GPU layer blurred the search box. iPhone gets its own fix.
+  if (isAppleMobile(navigator.userAgent, navigator.maxTouchPoints || 0)) {
+    installIosStandaloneFix();
+    return;
+  }
   const vv = window.visualViewport;
   if (!vv) return;
   const root = document.documentElement;

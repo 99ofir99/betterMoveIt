@@ -211,7 +211,12 @@ async function refreshRaw() {
     const v = vehicleFromVisit(visit, resolveLineName);
     if (v) vehicles.push(v);
   }
-  raw = { id, at: rawSnapshotTime(id), vehicles };
+  // When MOT answered: the newest fix in the snapshot, within its minute.
+  const at = rawSnapshotTime(id);
+  let feedAt = at;
+  for (const v of vehicles) if (v.timestamp > feedAt && v.timestamp <= at + 60_000) feedAt = v.timestamp;
+  for (const v of vehicles) v.feedAt = feedAt;
+  raw = { id, at, vehicles };
   return raw;
 }
 

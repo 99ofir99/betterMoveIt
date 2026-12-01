@@ -178,7 +178,7 @@ export class LiveVehicleLayer {
 
   private paint(e: Entry): void {
     const v = e.vehicle;
-    const acc = confidenceFromAge(v.timestamp);
+    const acc = confidenceFromAge(v.timestamp, Date.now(), v.feedAt);
     const spot = this.spotlightIds.size > 0;
     const lit = this.spotlightIds.has(v.vehicleId);
     // Toggle state classes only — never replace className or we wipe MapLibre's
@@ -219,7 +219,7 @@ export class LiveVehicleLayer {
 
   private refreshAges(): void {
     for (const e of this.entries.values()) {
-      const acc = confidenceFromAge(e.vehicle.timestamp);
+      const acc = confidenceFromAge(e.vehicle.timestamp, Date.now(), e.vehicle.feedAt);
       if (!e.el.classList.contains(`is-acc-${acc}`)) this.paint(e);
       else e.age.textContent = formatVehicleAge(e.vehicle.timestamp);
     }

@@ -403,7 +403,7 @@ export default function App() {
   const {
     vehicles: rawVehicles,
     loading: vehiclesLoading,
-  } = useVehicles(showVehicles, vehicleBbox);
+  } = useVehicles(showVehicles, vehicleBbox, null, preferredLineKeys);
   const liveLineLabels = useMemo(
     () => [...new Set(preferredLineKeys.map(liveKeyLabel))],
     [preferredLineKeys],

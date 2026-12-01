@@ -248,7 +248,7 @@ export const api = {
   plan: async (
     from: LatLon & { stopId?: string; label?: string; name?: string },
     to: LatLon & { stopId?: string; label?: string; name?: string },
-    when?: { date?: string; time?: string; maxWalk?: number },
+    when?: { date?: string; time?: string; maxWalk?: number; quick?: boolean },
     signal?: AbortSignal
   ): Promise<PlanResponse> => {
     const endpoint = (p: LatLon & { stopId?: string; label?: string; name?: string }) => ({
@@ -420,10 +420,15 @@ export const api = {
     return getJson<VehicleRouteResponse>(`/api/vehicles/route?${params}`, signal);
   },
 
-  vehicles: (opts?: { bbox?: number[]; routeId?: string }, signal?: AbortSignal) => {
+  /** `keys`: line match keys (see prioritizeVehicles) — the server sends only those buses. */
+  vehicles: (
+    opts?: { bbox?: number[]; routeId?: string; keys?: string[] },
+    signal?: AbortSignal
+  ) => {
     const params = new URLSearchParams();
-    if (opts?.bbox?.length === 4) params.set('bbox', opts.bbox.join(','));
+    if (opts?.bbox?.length === 4) params.set('bbox', opts.bbox.map((n) => n.toFixed(2)).join(','));
     if (opts?.routeId) params.set('routeId', opts.routeId);
+    for (const k of opts?.keys ?? []) params.append('k', k);
     const q = params.toString();
     return getJson<VehiclesResponse>(`/api/vehicles${q ? `?${q}` : ''}`, signal);
   },

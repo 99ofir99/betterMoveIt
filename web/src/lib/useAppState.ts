@@ -33,6 +33,8 @@ import type {
   TransitLeg,
 } from '../types';
 import { t } from './i18n';
+import { photonSearchDirect } from './photonDirect';
+import { combinePlaces, smartPlaceSearch, type SmartPlaces } from './smartPlaces';
 
 export type Panel = 'plan' | 'journeys' | 'stop';
 
@@ -538,31 +540,40 @@ export function useStopSearch(query: string, bias?: { lat: number; lon: number }
       return;
     }
     const ctrl = new AbortController();
-    const timer = setTimeout(async () => {
+    const timer = setTimeout(() => {
       setLoading(true);
-      try {
-        const [stops, places] = await Promise.all([
-          // A slow or failed stop search must not hide the places (or hang the list).
-          api.searchStops(trimmed, stableBias, ctrl.signal).catch((e) => {
-            if ((e as Error).name === 'AbortError') throw e;
-            return [] as SearchResult[];
-          }),
-          trimmed.length >= 2
-            ? api.geocodeSearch(trimmed, stableBias, ctrl.signal)
-            : Promise.resolve<SearchResult[]>([]),
-        ]);
-        if (!ctrl.signal.aborted) {
-          const stopKeys = new Set(stops.map((s) => `${s.lat?.toFixed(4)},${s.lon?.toFixed(4)}`));
-          const uniquePlaces = places.filter(
-            (p) => !stopKeys.has(`${p.lat?.toFixed(4)},${p.lon?.toFixed(4)}`)
-          );
-          setResults(dedupeSearchResults([...stops, ...uniquePlaces]));
-        }
-      } catch (e) {
-        if (ctrl.signal.aborted || (e as Error).name === 'AbortError') return;
-        setResults([]);
-      } finally {
-        if (!ctrl.signal.aborted) setLoading(false);
+      // Three sources, each shown as it arrives (stops from our server first, then
+      // places): a slow or sleeping source never holds back the others.
+      let stops: SearchResult[] = [];
+      let server: SearchResult[] = [];
+      let direct: SearchResult[] = [];
+      let smart: SmartPlaces = { addresses: [], near: [] };
+      let pending = 0;
+      const show = () => {
+        if (ctrl.signal.aborted) return;
+        const stopKeys = new Set(stops.map((s) => `${s.lat?.toFixed(4)},${s.lon?.toFixed(4)}`));
+        const uniquePlaces = combinePlaces(trimmed, { smart, server, photon: direct }).filter(
+          (p) => !stopKeys.has(`${p.lat?.toFixed(4)},${p.lon?.toFixed(4)}`)
+        );
+        setResults(dedupeSearchResults([...stops, ...uniquePlaces]));
+      };
+      const run = <T,>(p: Promise<T>, put: (r: T) => void) => {
+        pending += 1;
+        p.then((r) => {
+          put(r);
+          show();
+        })
+          .catch(() => {})
+          .finally(() => {
+            pending -= 1;
+            if (pending === 0 && !ctrl.signal.aborted) setLoading(false);
+          });
+      };
+      run(api.searchStops(trimmed, stableBias, ctrl.signal), (r) => (stops = r));
+      if (trimmed.length >= 2) {
+        run(api.geocodeSearch(trimmed, stableBias, ctrl.signal), (r) => (server = r));
+        run(photonSearchDirect(trimmed, stableBias, ctrl.signal), (r) => (direct = r));
+        run(smartPlaceSearch(trimmed, stableBias, ctrl.signal), (r) => (smart = r));
       }
     }, delayMs);
 
