@@ -18,7 +18,8 @@ function lineBadgeMode(line: LineRowProps['line']): 'bus' | 'rail' | 'tram' {
 export function LineRow({ line, onOpen, showDivider = true }: LineRowProps) {
   const rail = isHeavyRailRoute(line);
   const name = rail ? railTrainNumber(line) : line.displayName || line.shortName;
-  const subtitle = rail
+  // A train line shows both ends ("Nahariya ↔ Modi'in"); a single train its last stop.
+  const subtitle = rail && !line.trainLine
     ? formatRailFinalCity(line.longName) || formatLineLongName(line.longName)
     : formatLineLongName(line.longName);
 

@@ -998,6 +998,11 @@ export class TransitStore {
   }
 
   searchStops(query, limit = 20, bias = null) {
+    // The feed has no English for the airport's stops: "Ben Gurion Airport" found
+    // nothing and the map's answer was the airfield, a kilometre from the terminal.
+    if (/ben[\s-]*gurion|tlv airport|natbag|^\s*airport\s*$/i.test(query)) {
+      return this.searchStops('נתב"ג', limit, bias);
+    }
     const q = foldForSearch(query.trim());
     if (!q) return [];
     if (!this._stopSearchKeys) {

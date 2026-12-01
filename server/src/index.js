@@ -173,7 +173,7 @@ app.get('/api/search', (req, res) => {
     q.trim().length >= 2
       ? store.searchStops(q, 18, bias).map((s) => ({ kind: 'stop', ...s }))
       : [];
-  const lines = store.searchRoutes(q, 12).map((r) => ({ kind: 'line', ...r }));
+  const lines = store.searchRoutes(q, 12, bias).map((r) => ({ kind: 'line', ...r }));
   res.json({ results: [...lines, ...stops] });
 });
 
