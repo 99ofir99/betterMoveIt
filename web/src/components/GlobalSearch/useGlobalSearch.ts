@@ -16,7 +16,8 @@ import {
   toggleFavoriteStop,
 } from '../../lib/favorites';
 import { loadHistory } from '../../lib/history';
-import { mergePlaces, photonSearchDirect } from '../../lib/photonDirect';
+import { photonSearchDirect } from '../../lib/photonDirect';
+import { combinePlaces, smartPlaceSearch, type SmartPlaces } from '../../lib/smartPlaces';
 import { useStableLatLon } from '../../lib/useStableLatLon';
 import type { LatLon, Line, Place, SearchResult, Stop } from '../../types';
 import type { SearchTarget } from './types';
@@ -131,30 +132,30 @@ export function useGlobalSearch(bias: LatLon | null, target: SearchTarget) {
       // and Photon straight from the browser, which still answers when our server is
       // asleep or slow. Each shows as soon as it arrives; the server's go first.
       let server: SearchResult[] = [];
-      let direct: SearchResult[] = [];
-      let pending = 2;
+      let photon: SearchResult[] = [];
+      let smart: SmartPlaces = { addresses: [], near: [] };
+      let pending = 3;
       const show = () => {
-        if (!ctrl.signal.aborted) setPlaces(mergePlaces(server, direct));
+        if (!ctrl.signal.aborted) setPlaces(combinePlaces(trimmed, { smart, server, photon }));
       };
-      const settle = () => {
-        pending -= 1;
-        if (pending === 0 && !ctrl.signal.aborted) setPlacesLoading(false);
-      };
-      api
-        .geocodeSearch(trimmed, stableBias, ctrl.signal)
-        .then((r) => {
-          server = r;
-          show();
-        })
-        .catch(() => {})
-        .finally(settle);
-      photonSearchDirect(trimmed, stableBias, ctrl.signal)
-        .then((r) => {
-          direct = r;
-          show();
-        })
-        .catch(() => {})
-        .finally(settle);
+      const run = <T,>(p: Promise<T>, put: (r: T) => void) =>
+        p
+          .then((r) => {
+            put(r);
+            show();
+          })
+          .catch(() => {})
+          .finally(() => {
+            pending -= 1;
+            if (pending === 0 && !ctrl.signal.aborted) setPlacesLoading(false);
+          });
+      // Three sources side by side, each shown as soon as it arrives: our server
+      // (Nominatim/Photon), Photon straight from the browser, and the smart lookups
+      // (house numbers, "name + place") straight from the browser too, so none of
+      // them waits on our server when it is busy or asleep.
+      run(api.geocodeSearch(trimmed, stableBias, ctrl.signal), (r) => (server = r));
+      run(photonSearchDirect(trimmed, stableBias, ctrl.signal), (r) => (photon = r));
+      run(smartPlaceSearch(trimmed, stableBias, ctrl.signal), (r) => (smart = r));
     }, PLACE_SEARCH_DELAY_MS);
     return () => {
       clearTimeout(timer);
