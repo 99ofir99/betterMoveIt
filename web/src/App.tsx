@@ -1781,7 +1781,9 @@ export default function App() {
               <p className="muted">
                 {apiRetrying
                   ? t("Still searching… the server is waking up, this can take a few seconds.")
-                  : t("Finding the best routes…")}
+                  : journeys.length > 0
+                    ? t("Looking for more options…")
+                    : t("Finding the best routes…")}
               </p>
             )}
             {!state.plan.loading && journeys.length === 0 && (

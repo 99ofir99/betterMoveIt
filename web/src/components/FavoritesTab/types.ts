@@ -36,8 +36,8 @@ export interface PlaceRowProps {
   onSet: () => void;
   onGo: () => void;
   onClear: () => void;
-  /** Save a hand-typed address (when the map has no house number). */
-  onEditAddress?: (address: string) => void;
+  /** Save a hand-typed address, and for a named place its new name. */
+  onEditAddress?: (address: string, name?: string) => void;
 }
 
 export interface StopRowProps {

@@ -7,14 +7,17 @@ import type { Place } from '../../types';
 import { api } from '../../lib/api';
 import {
   FAVORITES_CHANGED_EVENT,
+  customPlaceId,
   loadFavorites,
   removePlace,
+  saveFavorites,
   toggleFavoriteLine,
   toggleFavoriteStop,
   upsertPlace,
   type FavoritesState,
 } from '../../lib/favorites';
 import { t } from '../../lib/i18n';
+import { smartPlaceSearch } from '../../lib/smartPlaces';
 import { fillPlaceAddress, fillSavedPlaceAddresses } from '../../lib/placeAddress';
 
 export function useFavoritesTab() {
@@ -101,11 +104,41 @@ export function useFavoritesTab() {
     [pendingPlace]
   );
 
-  /** Hand-typed address for a saved place; the coordinates stay as saved. */
-  const editAddress = useCallback((id: string, address: string) => {
+  /**
+   * Edit a saved place: a new name (named places) and a hand-typed address. When the
+   * address is an exact street-and-number match the place moves there (routes used to
+   * keep leading to the old spot); text the map does not know only changes the label.
+   */
+  const editAddress = useCallback((id: string, address: string, name?: string) => {
+    let currentId = id;
+    const apply = (at?: { lat: number; lon: number }) => {
+      const state = loadFavorites();
+      const fav = state.places.find((p) => p.id === currentId);
+      if (!fav) return;
+      const place: Place = { ...fav.place, label: address || fav.place.label, ...(at ?? {}) };
+      const next = {
+        ...fav,
+        id: fav.kind === 'custom' ? customPlaceId(place) : fav.id,
+        label: fav.kind === 'custom' && name ? name : fav.label,
+        place,
+      };
+      const updated = { ...state, places: state.places.map((p) => (p.id === currentId ? next : p)) };
+      saveFavorites(updated);
+      setFavs(updated);
+      currentId = next.id;
+    };
     const fav = loadFavorites().places.find((p) => p.id === id);
     if (!fav) return;
-    setFavs(upsertPlace(fav.kind, { ...fav.place, label: address }, fav.label));
+    apply();
+    if (!address || address === fav.place.label || !/\d/.test(address)) return;
+    void smartPlaceSearch(address, fav.place)
+      .then((found) => {
+        const hit = found.addresses[0];
+        if (hit && Number.isFinite(hit.lat) && Number.isFinite(hit.lon)) {
+          apply({ lat: hit.lat!, lon: hit.lon! });
+        }
+      })
+      .catch(() => {});
   }, []);
 
   const clearPlace = useCallback((id: string) => {

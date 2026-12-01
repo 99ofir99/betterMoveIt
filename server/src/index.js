@@ -118,8 +118,10 @@ const safe = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).cat
  * trips or the caller asked about another time than now. Never waits long on the feed:
  * after `waitMs` the last known positions are used (old fixes fall back to the timetable).
  */
+let lastLiveUseMs = 0;
 async function liveNow(req, waitMs = 3500) {
   if (!tripLiveFeed || req?.query?.date || req?.query?.time) return null;
+  lastLiveUseMs = Date.now();
   let vehicles = null;
   try {
     const res = await Promise.race([
@@ -131,6 +133,17 @@ async function liveNow(req, waitMs = 3500) {
     /* live data is best-effort */
   }
   return { trips: liveTripsFromFeed(store, vehicles), nowMs: Date.now() };
+}
+
+// Keep the feed warm while riders are around (it changes once a minute). Before, the
+// first board after a quiet few minutes, or after a restart, was built on old or no
+// positions and showed timetable times, which then jumped once the feed came in.
+if (tripLiveFeed) {
+  const warmLive = () => void fetchActiveVehicles({}).catch(() => {});
+  warmLive();
+  setInterval(() => {
+    if (Date.now() - lastLiveUseMs < 5 * 60_000) warmLive();
+  }, 50_000).unref();
 }
 
 // ------------------------------------------------------------------ health
@@ -581,8 +594,51 @@ function plannedRidesLive(journeys, dateInt, live) {
   return out;
 }
 
+/**
+ * Arrive by `target` (seconds): the planner only searches forwards from a leave time, so
+ * find how long the trip takes, then try leave times just early enough and step back
+ * until one arrives on time. Before, the app searched from two hours earlier and showed
+ * whatever left first, often arriving 1-2 hours too soon.
+ */
+function planArriveBy(args, target) {
+  const run = (sec) => planner.plan({ ...args, secondsSinceMidnight: Math.max(0, sec), quick: true });
+  const first = run(target - 2 * 3600);
+  if (!first.journeys?.length) return first;
+  const onTime = new Map();
+  const add = (r) => {
+    let added = 0;
+    for (const j of r.journeys ?? []) {
+      if (j.arrivalSeconds > target || onTime.has(j.legSignature)) continue;
+      onTime.set(j.legSignature, j);
+      added++;
+    }
+    return added;
+  };
+  const dur = Math.min(...first.journeys.map((j) => j.arrivalSeconds - j.departSeconds));
+  let t = target - dur - 3 * 60;
+  let hits = 0;
+  const floor = target - dur - 2.5 * 3600;
+  for (let i = 0; i < 10 && hits < 3 && t > floor; i++) {
+    if (add(run(t))) {
+      // The first leave time that works: one leaving a few minutes later may too.
+      if (!hits) add(run(t + 4 * 60));
+      hits++;
+    }
+    // Nothing on time yet: a little earlier. Found one: an earlier alternative or two.
+    t -= hits ? 15 * 60 : 8 * 60;
+  }
+  if (!onTime.size) add(first);
+  // Nothing arrives on time (too early in the day): the least-late options.
+  if (!onTime.size) return first;
+  const journeys = [...onTime.values()].sort((x, y) => y.arrivalSeconds - x.arrivalSeconds);
+  return { ...first, journeys };
+}
+
 app.post('/api/plan', safe(async (req, res) => {
-  const { from, to, date, time } = req.body || {};
+  const { from, to, date } = req.body || {};
+  // Arrive by HH:MM: the search runs backwards from that time (planArriveBy).
+  const arriveBy = /^\d{1,2}:\d{2}(:\d{2})?$/.test(req.body?.arriveBy ?? '') ? req.body.arriveBy : null;
+  const time = arriveBy ?? req.body?.time;
   // Home card: only the soonest arrival, ~2 RAPTOR passes instead of ~15 (see plan()).
   const quick = req.body?.quick === true;
   // Same range as the Settings slider; an unbounded value makes every search crawl.
@@ -616,7 +672,7 @@ app.post('/api/plan', safe(async (req, res) => {
   const cacheKey = [
     a.lat.toFixed(4), a.lon.toFixed(4), a.name ?? '',
     b.lat.toFixed(4), b.lon.toFixed(4), b.name ?? '',
-    dateInt, Math.floor(seconds / 60), maxWalk, time ? 1 : 0,
+    dateInt, Math.floor(seconds / 60), maxWalk, time ? 1 : 0, arriveBy ? 'arr' : '',
   ].join('|');
   // A quick ask is also answered by a full plan of the same trip (it holds more).
   const cached =
@@ -629,16 +685,10 @@ app.post('/api/plan', safe(async (req, res) => {
   // Leaving now: plan around where the buses really are (late ones still catchable,
   // early ones already gone). A chosen time or day keeps the plain timetable.
   const live = !date && !time ? await liveNow(null, 1500) : null;
-  let result = planner.plan({
-    from: a,
-    to: b,
-    dateInt,
-    dow,
-    secondsSinceMidnight: seconds,
-    maxWalkM: Number(maxWalk) || 1200,
-    live,
-    quick,
-  });
+  const planArgs = { from: a, to: b, dateInt, dow, maxWalkM: Number(maxWalk) || 1200 };
+  let result = arriveBy
+    ? planArriveBy(planArgs, seconds)
+    : planner.plan({ ...planArgs, secondsSinceMidnight: seconds, live, quick });
 
   // Depart-now only: if nothing left tonight, roll to tomorrow morning so the
   // UI can still show a nearest bus. Explicit depart-at / arrive-by must keep

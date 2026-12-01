@@ -18,6 +18,7 @@ function PencilIcon({ size = 18 }: { size?: number }) {
 export function PlaceRow({ kind, place, label, onSet, onGo, onClear, onEditAddress }: PlaceRowProps) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
+  const [nameDraft, setNameDraft] = useState('');
   const title =
     label ? t(label) : kind === 'home' ? t('Home') : kind === 'work' ? t('Work') : place?.label ?? t('Place');
   const raw = place?.place.label?.trim() || null;
@@ -47,7 +48,8 @@ export function PlaceRow({ kind, place, label, onSet, onGo, onClear, onEditAddre
   if (editing) {
     const save = () => {
       const text = draft.trim();
-      if (text) onEditAddress?.(text);
+      const name = nameDraft.trim();
+      if (text || name) onEditAddress?.(text, kind === 'custom' ? name : undefined);
       setEditing(false);
     };
     return (
@@ -60,7 +62,18 @@ export function PlaceRow({ kind, place, label, onSet, onGo, onClear, onEditAddre
       >
         <span className={`fav-row__icon fav-row__icon--${kind}`}>{icon}</span>
         <span className="fav-row__body">
-          <span className="fav-row__name">{title}</span>
+          {kind === 'custom' ? (
+            <input
+              className="fav-row__input"
+              value={nameDraft}
+              onChange={(e) => setNameDraft(e.target.value)}
+              placeholder={t('Name')}
+              aria-label={t('Name')}
+              dir="auto"
+            />
+          ) : (
+            <span className="fav-row__name">{title}</span>
+          )}
           <input
             className="fav-row__input"
             value={draft}
@@ -71,7 +84,7 @@ export function PlaceRow({ kind, place, label, onSet, onGo, onClear, onEditAddre
             dir="auto"
           />
           <span className="fav-row__edit-actions">
-            <button type="submit" className="fav-row__save" disabled={!draft.trim()}>
+            <button type="submit" className="fav-row__save" disabled={!draft.trim() && !(kind === 'custom' && nameDraft.trim())}>
               {t('Save')}
             </button>
             <button type="button" className="fav-row__cancel" onClick={() => setEditing(false)}>
@@ -98,9 +111,10 @@ export function PlaceRow({ kind, place, label, onSet, onGo, onClear, onEditAddre
           className="fav-row__overflow"
           onClick={() => {
             setDraft(address ?? '');
+            setNameDraft(kind === 'custom' ? title : '');
             setEditing(true);
           }}
-          aria-label={t('Edit address of {name}', { name: title })}
+          aria-label={t('Edit {name}', { name: title })}
         >
           <PencilIcon />
         </button>

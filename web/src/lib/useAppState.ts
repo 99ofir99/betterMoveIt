@@ -272,16 +272,35 @@ export function useAppState(opts?: { watchLocation?: boolean }) {
         const dateParam =
           effectiveWhen === 'leave' && leaveDate ? planDateToApi(leaveDate) : undefined;
         const settings = loadSettings();
-        let res: PlanResponse = await api.plan(
-          o,
-          d,
-          {
-            ...(dateParam ? { date: dateParam } : {}),
-            ...(timeParam ? { time: timeParam } : {}),
-            maxWalk: settings.maxWalkM,
-          },
-          ctrl.signal
-        );
+        const planOpts = {
+          ...(dateParam ? { date: dateParam } : {}),
+          ...(timeParam ? { time: timeParam } : {}),
+          // The server searches backwards from the wanted arrival.
+          ...(arriveByOpt ? { arriveBy: arriveByOpt } : {}),
+          maxWalk: settings.maxWalkM,
+        };
+        // The full answer takes 4-15 s on the small server; the soonest option alone
+        // takes under a second. Show that one first, the full list replaces it.
+        let fullDone = false;
+        if (!arriveByOpt && !opts?.seed?.length) {
+          void api
+            .plan(o, d, { ...planOpts, quick: true }, ctrl.signal)
+            .then((q) => {
+              if (fullDone || ctrl.signal.aborted || !q.journeys.length) return;
+              let first = q.serviceDate ? tagServiceDate(q.journeys, q.serviceDate) : q.journeys;
+              if (q.nextDay) first = markNextDay(first);
+              for (const journey of first) fillWalkEndpoints(journey, o, d);
+              const shown = normalizeJourneys(dedupeJourneys(first));
+              setPlan((prev) => (prev.loading ? { ...prev, journeys: shown } : prev));
+            })
+            .catch(() => {});
+        }
+        let res: PlanResponse;
+        try {
+          res = await api.plan(o, d, planOpts, ctrl.signal);
+        } finally {
+          fullDone = true;
+        }
         if (ctrl.signal.aborted) return;
 
         // Late night / no more service today → roll to tomorrow so cards still show a bus.

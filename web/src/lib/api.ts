@@ -248,7 +248,7 @@ export const api = {
   plan: async (
     from: LatLon & { stopId?: string; label?: string; name?: string },
     to: LatLon & { stopId?: string; label?: string; name?: string },
-    when?: { date?: string; time?: string; maxWalk?: number; quick?: boolean },
+    when?: { date?: string; time?: string; arriveBy?: string; maxWalk?: number; quick?: boolean },
     signal?: AbortSignal
   ): Promise<PlanResponse> => {
     const endpoint = (p: LatLon & { stopId?: string; label?: string; name?: string }) => ({
