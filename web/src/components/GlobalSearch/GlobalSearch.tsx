@@ -177,7 +177,7 @@ export function GlobalSearch({
               : t("Searching…")}
           </p>
         )}
-        {s.error && <p className="global-search__status global-search__status--err">{s.error}</p>}
+        {s.error && s.results.length === 0 && <p className="global-search__status global-search__status--err">{s.error}</p>}
         {s.q.trim() && !s.loading && !s.error && s.results.length === 0 && (
           <p className="global-search__status">{t("No results")}</p>
         )}
@@ -223,6 +223,9 @@ export function GlobalSearch({
             );
           })}
         </ul>
+        {s.q.trim() && s.loadingMore && (
+          <p className="global-search__status global-search__status--more">{t("Loading more…")}</p>
+        )}
 
         {onChooseOnMap && (
           <div className="global-search__find-map">

@@ -27,8 +27,8 @@ function collectDepartures(store, stopIdx, dateInt, dow, seconds, horizon, dayOf
     const dep = store.dayStopTripDepAt(day, idx);
     const absDep = dep + dayOffsetSec;
     if (absDep > absNow + horizon) break;
-    const trip = day.trips[idx];
-    const eta = liveEntry(store, live, trip, day.rows[idx], dateInt);
+    const trip = store.stopTripTrip[day.pos[idx]];
+    const eta = liveEntry(store, live, trip, store.stopTripRow[day.pos[idx]], dateInt);
     // Gone already (it may have run early), or untracked and past its time.
     if (eta?.passed) continue;
     if (absDep < absNow && !eta) continue;
@@ -134,11 +134,11 @@ export function nextForRouteAtStop(store, stopIdx, routeIdx, clock, limit = 5, d
     const end = day.start[stopIdx + 1];
     let found = 0;
     for (let idx = start; idx < end; idx++) {
-      const trip = day.trips[idx];
+      const trip = store.stopTripTrip[day.pos[idx]];
       if (store.tripRoute[trip] !== routeIdx) continue;
       if (dirFilter !== null && store.tripDirection[trip] !== dirFilter) continue;
       const dep = store.dayStopTripDepAt(day, idx);
-      const eta = liveEntry(store, live, trip, day.rows[idx], dInt);
+      const eta = liveEntry(store, live, trip, store.stopTripRow[day.pos[idx]], dInt);
       if (eta?.passed) continue;
       if (dep < fromSec && !eta) continue;
       const delaySec = eta ? eta.delaySec : 0;
