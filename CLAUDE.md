@@ -38,7 +38,7 @@ run current tool script, and a "Full stack" compound.
   instead of viewing it in place.
 - Sample feed: fake lines in central Tel Aviv (bus 1 E–W, bus 5 N–S crossing it, Tevel tram R1,
   rail Haifa–TLV–Airport–Jerusalem), all days 05:00–25:00. Plan e.g. `{from:{lat:32.087,lon:34.771},to:{lat:32.113,lon:34.78}}`.
-- Memory on a 512 MB host: the store is ~290 MB of typed arrays outside the JS heap, each cached day index is ~36 MB (two kept: today + tomorrow's peek; `ensureDayIndex` evicts before it builds), so `npm start` caps the heap (`--max-old-space-size=120`). Without the cap the heap grew lazily to 240 MB and Render OOM-killed the server with ~9 riders on it (2026-12-01). `PLAN_BUDGET_MS` (default 9000) stops a plan's extra searches once spent.
+- Memory on a 512 MB host: the store is ~290 MB of typed arrays outside the JS heap, each cached day index is ~36 MB (two kept: today + tomorrow's peek; `ensureDayIndex` evicts before it builds), so `npm start` caps the heap (`--max-old-space-size=150`, young generation 2 MB). Without the cap the heap grew lazily to 240 MB and Render OOM-killed the server with ~9 riders on it (2026-12-01). `PLAN_BUDGET_MS` (default 9000) stops a plan's extra searches once spent.
 - `.env` at repo root is loaded by `server/src/env.js` (imported first in `index.js`); see `.env.example`.
 
 ## Server (`server/src/`)
