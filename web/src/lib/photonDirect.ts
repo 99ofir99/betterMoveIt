@@ -49,6 +49,8 @@ export async function photonSearchDirect(
   bias?: { lat: number; lon: number } | null,
   signal?: AbortSignal
 ): Promise<SearchResult[]> {
+  // iPhone's Hebrew keyboard types ׳ (geresh); OSM names use ' ("ג'ירף").
+  q = q.replace(/[\u05F3\u2019\u2018]/g, "'").replace(/[\u05F4\u201C\u201D]/g, '"');
   if (q.trim().length < 2) return [];
   const ctrl = new AbortController();
   const onAbort = () => ctrl.abort();
