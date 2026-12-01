@@ -189,6 +189,14 @@ html.ios-gap,
 html.ios-gap body {
   height: var(--ios-full-h);
 }
+/* The band iOS left at the bottom is the status bar's height. If iOS also reports
+   no top inset, content would sit under the clock: use the band as the inset. */
+:root {
+  --safe-top: env(safe-area-inset-top, 0px);
+}
+html.ios-gap {
+  --safe-top: max(env(safe-area-inset-top, 0px), var(--ios-gap-h, 0px));
+}
 html.ios-gap #root {
   position: fixed;
   top: 0;
@@ -11428,11 +11436,11 @@ button.home-card-dots__dot {
    that is under the clock and notch (iOS blurs it there): start below it. The inset
    is 0 in a browser tab, so nothing moves there. */
 .tab-screen .lines-header {
-  padding-top: calc(14px + env(safe-area-inset-top, 0px));
+  padding-top: calc(14px + var(--safe-top));
 }
 .tab-screen .fav-tab__header {
-  padding-top: calc(18px + env(safe-area-inset-top, 0px));
+  padding-top: calc(18px + var(--safe-top));
 }
 .tab-screen .more-tab {
-  padding-top: calc(16px + env(safe-area-inset-top, 0px));
+  padding-top: calc(16px + var(--safe-top));
 }

@@ -58,6 +58,7 @@ function installIosStandaloneFix(): void {
     const gap = iosStandaloneGap(h, window.innerWidth, screen.width, screen.height);
     if (gap > 0) {
       root.style.setProperty('--ios-full-h', `${h + gap}px`);
+      root.style.setProperty('--ios-gap-h', `${gap}px`);
       root.classList.add('ios-gap');
     } else {
       root.classList.remove('ios-gap');
