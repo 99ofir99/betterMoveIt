@@ -83,7 +83,7 @@ describe('sortJourneys best — Moovit transfer preference', () => {
     expect(ranked[0]!.transfers).toBe(2);
   });
 
-  it('fastest mode still prefers pure duration', () => {
+  it('fastest mode ignores transfers and takes the earliest arrival', () => {
     const slowSimple = journey({
       transfers: 0,
       arrival: 40000,
@@ -152,5 +152,24 @@ describe('sortJourneys fastest — light-rail preference', () => {
       journey({ transfers: 1, arrival: 36180, duration: 43 * 60, routes: ['R1', '66'] })
     );
     expect(sortJourneys([direct, bus, tram], 'fastest')).toEqual([tram, bus, direct]);
+  });
+});
+
+describe('sortJourneys fastest — earliest arrival', () => {
+  it('does not put a slightly shorter trip that leaves much later first', () => {
+    // Shoham → Bnei Brak at 10:22: 506 now (46 min, arrives 11:10) vs 506 at 11:10
+    // with the light rail (45 min, arrives 11:52).
+    const now = journey({ transfers: 1, arrival: 11 * 3600 + 10 * 60, duration: 46 * 60, routes: ['506', '567'] });
+    const later = withTram(
+      journey({ transfers: 1, arrival: 11 * 3600 + 52 * 60, duration: 45 * 60, routes: ['506', 'R1'] }),
+      1
+    );
+    expect(sortJourneys([later, now], 'fastest')).toEqual([now, later]);
+  });
+
+  it('breaks an arrival tie with the shorter trip', () => {
+    const long = journey({ transfers: 0, arrival: 36000, duration: 50 * 60, routes: ['1'] });
+    const short = journey({ transfers: 0, arrival: 36000, duration: 30 * 60, routes: ['2'] });
+    expect(sortJourneys([long, short], 'fastest')[0]).toBe(short);
   });
 });

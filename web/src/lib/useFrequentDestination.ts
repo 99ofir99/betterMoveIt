@@ -247,7 +247,7 @@ export function useFrequentDestination(
       .plan(planOrigin, destSnap, {}, ctrl.signal)
       .then(async (res) => {
         if (ctrl.signal.aborted) return;
-        // Fastest = shortest duration (same default as results).
+        // Fastest = earliest arrival (same default as results).
         const planned = res.serviceDate
           ? tagServiceDate(res.journeys, res.serviceDate)
           : res.nextDay

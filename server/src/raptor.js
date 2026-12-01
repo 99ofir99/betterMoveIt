@@ -19,6 +19,13 @@ import { addDaysDateInt, DAY_SEC, haversine } from './store.js';
 import { modeFamily } from './lightRailBrand.js';
 import { AT_STOP_M, NO_LIVE, planLiveArrays } from './liveTrips.js';
 
+/**
+ * Seconds a rider may reach the stop after a still-coming early bus's projected time
+ * and still be offered it. 2026-12-01, 506 at Shoham: projected 10:24:40 from 10:21 on,
+ * really there at ~10:26 (timetable 10:27); the planner dropped it, Moovit showed "1 min".
+ */
+const EARLY_GRACE_SEC = 120;
+
 const INF = 0x7fffffff;
 const MAX_ROUNDS = 6;
 /** Hard ceiling on transit vehicles in one itinerary (sanity, not preference). */
@@ -854,7 +861,9 @@ export class JourneyPlanner {
             const d = liveDelay[trip];
             if (d !== NO_LIVE) {
               // Gone before the rider can be at the stop (early bus), or already past it.
-              if (dep + d < boardTime) continue;
+              // An early time is only a projection, and early buses lose their lead (they
+              // wait at time points), so keep one the rider misses by under EARLY_GRACE_SEC.
+              if (d < 0 && dep + d + EARLY_GRACE_SEC < boardTime) continue;
               if (liveDist[trip] > s.stDist[row] + AT_STOP_M) continue;
               if (d > 0) late = d;
             }

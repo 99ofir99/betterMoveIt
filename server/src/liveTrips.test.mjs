@@ -178,3 +178,32 @@ test('the planner boards a late bus that is still coming and skips one that left
   assert.equal(ridesTrip(planner.plan(before)), true);
   assert.equal(ridesTrip(planner.plan({ ...before, live: { trips: earlyTrips, nowMs: early.nowMs } })), false);
 });
+
+test('the planner keeps an early bus still on its way that the rider misses by a minute', { skip }, () => {
+  const store = sampleStore();
+  const planner = new JourneyPlanner(store);
+  const trip = pickTrip(store, 10 * HOUR);
+  const a = store.tripStopStart[trip];
+  const end = store.tripStopStart[trip + 1] - 1;
+  const board = a + 2;
+  const stopOf = (row) => store.stopObject(store.stStopIdx[row]);
+  const from = { lat: stopOf(board).lat, lon: stopOf(board).lon };
+  const to = { lat: stopOf(end).lat, lon: stopOf(end).lon };
+  const dep = store.stDeparture[board];
+  const dow = dowOfDateInt(DATE);
+  const ridesTrip = (res) =>
+    res.journeys.some((j) => j.legs.some((l) => l.mode === 'transit' && l.tripIndex === trip));
+
+  // 3 min early, just past the stop before the boarding stop: projected at dep - 180.
+  const early = vehicleAt(store, trip, a + 1, -180, { ageSec: 0 });
+  early.v.distM = store.stDist[a + 1] + 10;
+  const trips = buildLiveTrips(store, [early.v]);
+  assert.ok(trips.get(trip).delaySec < -150);
+  const live = { trips, nowMs: early.nowMs };
+  // Rider reaches the stop a minute after the projection: still offered.
+  const soon = { from, to, dateInt: DATE, dow, secondsSinceMidnight: dep - 120 };
+  assert.equal(ridesTrip(planner.plan({ ...soon, live })), true);
+  // Five minutes after it: gone.
+  const late = { ...soon, secondsSinceMidnight: dep + 120 };
+  assert.equal(ridesTrip(planner.plan({ ...late, live })), false);
+});

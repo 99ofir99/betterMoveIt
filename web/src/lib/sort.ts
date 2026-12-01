@@ -20,7 +20,7 @@ const TRANSFER_SLACK_SEC = 12 * 60;
 
 /**
  * "Fastest": a light-rail (tram) option wins over a non-light-rail one with the
- * same number of transfers when it is at most this much slower.
+ * same number of transfers when it arrives at most this much later.
  */
 export const LIGHT_RAIL_PREFERENCE_SEC = 8 * 60;
 
@@ -31,14 +31,17 @@ function journeyUsesLightRail(journey: Journey): boolean {
 }
 
 /**
- * Sort by duration, then lift each light-rail journey above the non-light-rail
- * journeys just ahead of it that have the same transfer count and are at most
- * LIGHT_RAIL_PREFERENCE_SEC faster. Done as a pass over a stable sort (not a
+ * Fastest = gets you there first: sort by arrival, then by time on the way. Sorting by
+ * duration alone put a trip leaving in 48 minutes above one leaving now that arrives
+ * 40 minutes earlier, because the later one was a minute shorter (Shoham → Bnei Brak,
+ * 2026-12-01). Then lift each light-rail journey above the non-light-rail journeys just
+ * ahead of it that have the same transfer count and arrive at most
+ * LIGHT_RAIL_PREFERENCE_SEC earlier. Done as a pass over a stable sort (not a
  * comparator) because a tolerance comparator is not transitive.
  */
 function sortFastest(journeys: Journey[]): Journey[] {
   const sorted = journeys.sort(
-    (a, b) => a.durationSec - b.durationSec || a.arrivalSeconds - b.arrivalSeconds
+    (a, b) => a.arrivalSeconds - b.arrivalSeconds || a.durationSec - b.durationSec
   );
   for (let i = 1; i < sorted.length; i++) {
     const tram = sorted[i]!;
@@ -47,7 +50,7 @@ function sortFastest(journeys: Journey[]): Journey[] {
     for (let k = i - 1; k >= 0; k--) {
       const other = sorted[k]!;
       if (journeyUsesLightRail(other)) break;
-      if (tram.durationSec - other.durationSec > LIGHT_RAIL_PREFERENCE_SEC) break;
+      if (tram.arrivalSeconds - other.arrivalSeconds > LIGHT_RAIL_PREFERENCE_SEC) break;
       if (other.transfers === tram.transfers) target = k;
     }
     if (target < i) {
