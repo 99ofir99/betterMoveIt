@@ -600,6 +600,7 @@ function plannedRidesLive(journeys, dateInt, live) {
  * until one arrives on time. Before, the app searched from two hours earlier and showed
  * whatever left first, often arriving 1-2 hours too soon.
  */
+const ARRIVE_BY_BUDGET_MS = Number(process.env.ARRIVE_BY_BUDGET_MS || 6000);
 function planArriveBy(args, target) {
   const run = (sec) => planner.plan({ ...args, secondsSinceMidnight: Math.max(0, sec), quick: true });
   const first = run(target - 2 * 3600);
@@ -618,10 +619,14 @@ function planArriveBy(args, target) {
   let t = target - dur - 3 * 60;
   let hits = 0;
   const floor = target - dur - 2.5 * 3600;
-  for (let i = 0; i < 10 && hits < 3 && t > floor; i++) {
+  // Each try is a search of its own (seconds on a small server for a cross-country
+  // trip): once the time is spent, answer with what was found.
+  const t0 = Date.now();
+  const spent = () => Date.now() - t0 > ARRIVE_BY_BUDGET_MS;
+  for (let i = 0; i < 10 && hits < 3 && t > floor && !(i > 0 && spent()); i++) {
     if (add(run(t))) {
       // The first leave time that works: one leaving a few minutes later may too.
-      if (!hits) add(run(t + 4 * 60));
+      if (!hits && !spent()) add(run(t + 4 * 60));
       hits++;
     }
     // Nothing on time yet: a little earlier. Found one: an earlier alternative or two.
