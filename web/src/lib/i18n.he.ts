@@ -248,6 +248,8 @@ export const HE: Record<string, string> = {
   Places: 'מקומות',
   Planned: 'מתוכנן',
   'Planning route…': 'מתכננים מסלול…',
+  'About {n} min': 'כ-{n} דק׳',
+  'Updating times…': 'מעדכנים זמנים…',
   'Planning…': 'מתכננים…',
   'Platform:': 'רציף:',
   'Popular lines': 'קווים פופולריים',

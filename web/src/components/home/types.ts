@@ -12,6 +12,11 @@ export interface FrequentDestResult {
   loading: boolean;
   /** Still waiting for the user's location, so the destination isn't decided yet (skeleton). */
   pending?: boolean;
+  /**
+   * `journey` is the route remembered from an earlier day (lines and walks only, its
+   * times are not current) while the fresh plan loads.
+   */
+  usual?: boolean;
   /** Rounded minutes until departure (null if unavailable or past). */
   leavesInMin: number | null;
   /** The planned trip runs tomorrow (no more service today). */

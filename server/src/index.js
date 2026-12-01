@@ -566,6 +566,8 @@ function plannedRidesLive(journeys, dateInt, live) {
 
 app.post('/api/plan', safe(async (req, res) => {
   const { from, to, date, time } = req.body || {};
+  // Home card: only the soonest arrival, ~2 RAPTOR passes instead of ~15 (see plan()).
+  const quick = req.body?.quick === true;
   // Same range as the Settings slider; an unbounded value makes every search crawl.
   const maxWalk = Math.min(3000, Math.max(300, Number(req.body?.maxWalk) || 1200));
   if (!from || !to) return res.status(400).json({ error: 'from/to required' });
@@ -599,7 +601,9 @@ app.post('/api/plan', safe(async (req, res) => {
     b.lat.toFixed(4), b.lon.toFixed(4), b.name ?? '',
     dateInt, Math.floor(seconds / 60), maxWalk, time ? 1 : 0,
   ].join('|');
-  const cached = planCache.get(cacheKey);
+  // A quick ask is also answered by a full plan of the same trip (it holds more).
+  const cached =
+    planCache.get(cacheKey) ?? (quick ? planCache.get(`${cacheKey}|quick`) : undefined);
   if (cached && Date.now() - cached.at < PLAN_CACHE_MS) {
     return res.json({ ...cached.body, elapsedMs: 0, cached: true });
   }
@@ -616,6 +620,7 @@ app.post('/api/plan', safe(async (req, res) => {
     secondsSinceMidnight: seconds,
     maxWalkM: Number(maxWalk) || 1200,
     live,
+    quick,
   });
 
   // Depart-now only: if nothing left tonight, roll to tomorrow morning so the
@@ -641,6 +646,7 @@ app.post('/api/plan', safe(async (req, res) => {
       dow: nextDow,
       secondsSinceMidnight: 4 * 3600,
       maxWalkM: Number(maxWalk) || 1200,
+      quick,
     });
     usedNextDay = Boolean(result.journeys?.length);
     if (usedNextDay) serviceDateInt = nextDateInt;
@@ -655,7 +661,7 @@ app.post('/api/plan', safe(async (req, res) => {
     serviceDate: serviceDateInt,
     query: { from: a, to: b, dateInt, seconds, dow, maxWalk: Number(maxWalk) || 1200 },
   };
-  rememberPlan(cacheKey, body);
+  rememberPlan(quick ? `${cacheKey}|quick` : cacheKey, body);
   res.json({ ...body, elapsedMs: Date.now() - t0 });
 }));
 
