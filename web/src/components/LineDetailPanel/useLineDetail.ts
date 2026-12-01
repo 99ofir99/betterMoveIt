@@ -149,7 +149,7 @@ export function useLineDetail(
     '';
   // Israel Railways trip_headsign is the train number — prefer city / last stop.
   const feedDestination =
-    line && isHeavyRailRoute(line) && isRailTrainNumber(rawFeedDestination)
+    line && isHeavyRailRoute(line) && (!rawFeedDestination || isRailTrainNumber(rawFeedDestination))
       ? formatRailFinalCity(line.longName) ||
         displayStops[displayStops.length - 1]?.name ||
         ''

@@ -46,8 +46,14 @@ export function saveHistoryEntry(entry: Omit<TripHistoryEntry, 'id' | 'createdAt
   return list;
 }
 
+/** Fired after the rider cleared their history (recent places in memory follow). */
+export const HISTORY_CLEARED_EVENT = 'bmi:history-cleared';
+
+/** Forget every past trip and recent place. */
 export function clearHistory(): void {
   localStorage.removeItem(KEY);
+  localStorage.removeItem('bmi.recent');
+  window.dispatchEvent(new Event(HISTORY_CLEARED_EVENT));
 }
 
 export function removeHistoryEntry(id: string): TripHistoryEntry[] {

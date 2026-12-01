@@ -43,6 +43,7 @@ export function MoreTab({ onReplayTrip, onOpenSearch }: MoreTabProps) {
         history={s.history}
         onReplay={onReplayTrip}
         onRemove={s.removeHistory}
+        onClearAll={s.clearAllHistory}
         onNewTrip={onOpenSearch}
         onBack={() => s.setPanel('menu')}
       />

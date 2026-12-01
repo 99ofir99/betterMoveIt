@@ -8,7 +8,7 @@ import type { Place } from '../../types';
 import { getLocale, t, tn, seqArrow } from '../../lib/i18n';
 import { durationMinutes } from '../../lib/format';
 
-export function HistoryPanel({ history, onReplay, onRemove, onNewTrip, onBack }: HistoryPanelProps) {
+export function HistoryPanel({ history, onReplay, onRemove, onClearAll, onNewTrip, onBack }: HistoryPanelProps) {
   return (
     <div className="more-panel">
       <PanelHeader title={t("Trip history")} onBack={onBack} />
@@ -17,6 +17,17 @@ export function HistoryPanel({ history, onReplay, onRemove, onNewTrip, onBack }:
         <button type="button" className="fav-section__action" onClick={onNewTrip}>
           {t("+ New trip")}
         </button>
+        {history.length > 0 && (
+          <button
+            type="button"
+            className="fav-section__action"
+            onClick={() => {
+              if (window.confirm(t("Clear all trip history and recent places?"))) onClearAll();
+            }}
+          >
+            {t("Clear all")}
+          </button>
+        )}
       </div>
 
       {history.length === 0 ? (

@@ -29,7 +29,7 @@ export const LINES_TABS: LinesTabOption[] = [
   { id: 'favourites', label: 'Favourites' },
   { id: 'all', label: 'All' },
   { id: 'bus', label: 'Bus' },
-  { id: 'light-rail', label: 'Light rail' },
+  { id: 'light-rail', label: 'Trains' },
 ];
 
 function matchesQuery(line: Line, q: string): boolean {

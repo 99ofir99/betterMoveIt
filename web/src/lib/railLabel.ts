@@ -9,7 +9,9 @@ import { modeFamilyForRoute } from './transportMode';
 import type { RouteInfo } from '../types';
 import { t } from './i18n';
 
-type RailRouteRef = Pick<RouteInfo, 'type' | 'typeName' | 'longName' | 'shortName' | 'displayName'>;
+type RailRouteRef = Pick<RouteInfo, 'type' | 'typeName' | 'longName' | 'shortName' | 'displayName'> & {
+  trainLine?: boolean;
+};
 
 export function isHeavyRailRoute(route: Pick<RouteInfo, 'type' | 'typeName'>): boolean {
   return modeFamilyForRoute(route) === 'rail';
@@ -27,6 +29,8 @@ export function isRailTrainNumber(headsign: string | undefined | null): boolean 
  * server still returns a corridor long_name as displayName.
  */
 export function railTrainNumber(route: RailRouteRef, headsign?: string): string {
+  // A line of many trains has no single number.
+  if (route.trainLine) return t('Train');
   const short = (route.shortName || '').trim();
   if (short) return short;
 

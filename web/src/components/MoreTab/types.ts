@@ -41,6 +41,7 @@ export interface HistoryPanelProps {
   history: TripHistoryEntry[];
   onReplay: (from: Place, to: Place) => void;
   onRemove: (id: string) => void;
+  onClearAll: () => void;
   onNewTrip: () => void;
   onBack: () => void;
 }

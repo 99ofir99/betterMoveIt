@@ -6,6 +6,8 @@ export interface LiveToastState {
 }
 
 export interface LiveToastProps {
+  /** The last live request failed (server or network), as opposed to no buses. */
+  failed?: boolean;
   toast: LiveToastState | null;
   /** Tracked line numbers (bus lines only). */
   lines: string[];

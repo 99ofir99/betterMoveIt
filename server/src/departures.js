@@ -142,7 +142,9 @@ export function departuresAtStop(store, stopIdx, { dateInt, seconds, dow }, hori
 export function nextForRouteAtStop(store, stopIdx, routeIdx, clock, limit = 5, direction, live = null) {
   const { dateInt, seconds, dow } = clock;
   const out = [];
-  const dirFilter = direction !== undefined && Number.isFinite(Number(direction)) ? Number(direction) : null;
+  // A train line is many one-train routes (store.railGroup): the name sets the direction.
+  const dirFilter =
+    !store.railGroup(routeIdx) && direction !== undefined && Number.isFinite(Number(direction)) ? Number(direction) : null;
 
   const collect = (dInt, dDow, fromSec, dayOffsetSec, dayIndex) => {
     const day = dayIndex ?? store.ensureDayIndex(dInt, dDow);
@@ -151,7 +153,7 @@ export function nextForRouteAtStop(store, stopIdx, routeIdx, clock, limit = 5, d
     let found = 0;
     for (let idx = start; idx < end; idx++) {
       const trip = store.stopTripTrip[day.pos[idx]];
-      if (store.tripRoute[trip] !== routeIdx) continue;
+      if (!store.sameLine(routeIdx, store.tripRoute[trip])) continue;
       if (dirFilter !== null && store.tripDirection[trip] !== dirFilter) continue;
       const dep = store.dayStopTripDepAt(day, idx);
       const eta = liveEntry(store, live, trip, store.stopTripRowAt(day.pos[idx]), dInt);
@@ -241,7 +243,9 @@ export function routeTimetableAtStop(store, stopIdx, routeIdx, { dateInt, second
   const date = addDaysDateInt(dateInt, dayOffset);
   const dDow = (((dow + dayOffset) % 7) + 7) % 7;
   const fromSec = dayOffset === 0 ? seconds : 0;
-  const dirFilter = direction !== undefined && Number.isFinite(Number(direction)) ? Number(direction) : null;
+  // A train line is many one-train routes (store.railGroup): the name sets the direction.
+  const dirFilter =
+    !store.railGroup(routeIdx) && direction !== undefined && Number.isFinite(Number(direction)) ? Number(direction) : null;
   const active = new Map();
   const isOn = (svc, dInt, dw) => {
     const key = svc * 100000000 + dInt * 10 + dw;
@@ -258,7 +262,7 @@ export function routeTimetableAtStop(store, stopIdx, routeIdx, { dateInt, second
   };
   for (let idx = a; idx < b; idx++) {
     const trip = store.stopTripTrip[idx];
-    if (store.tripRoute[trip] !== routeIdx) continue;
+    if (!store.sameLine(routeIdx, store.tripRoute[trip])) continue;
     if (dirFilter !== null && store.tripDirection[trip] !== dirFilter) continue;
     const dep = store.stDeparture[store.stopTripRowAt(idx)];
     // Today: yesterday's after-midnight trips (24:xx+) that are still ahead.

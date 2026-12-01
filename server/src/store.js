@@ -618,12 +618,45 @@ export class TransitStore {
   }
 
   /** Folded names of every route, built once (folding 7,700 routes per keystroke took seconds on a small CPU). */
+  /**
+   * Israel Railways lists every single train as its own route (1,056 "lines" with one
+   * trip each, 83 real corridors). Trains that share a long name are one line: this is
+   * the set of route indexes of `routeIdx`'s line, or null for anything but a train.
+   */
+  railGroup(routeIdx) {
+    if (!this._railGroups) {
+      const byName = new Map();
+      const groups = new Array(this.routeCount).fill(null);
+      for (let i = 0; i < this.routeCount; i++) {
+        const type = this.routeType[i];
+        if (modeFamily(type, this.meta.routeTypes?.[type] ?? '') !== 'rail') continue;
+        if (this.routeShortName[i]) continue;
+        const name = this.routeLongName[i] || '';
+        if (!name) continue;
+        let set = byName.get(name);
+        if (!set) byName.set(name, (set = new Set()));
+        set.add(i);
+        groups[i] = set;
+      }
+      this._railGroups = groups;
+    }
+    return this._railGroups[routeIdx] ?? null;
+  }
+
+  /** True when `other` runs on the same line as `routeIdx` (see railGroup). */
+  sameLine(routeIdx, other) {
+    if (other === routeIdx) return true;
+    const group = this.railGroup(routeIdx);
+    return group ? group.has(other) : false;
+  }
+
   _routeSearchIndex() {
     if (this._routeSearch) return this._routeSearch;
     const short = new Array(this.routeCount);
     const long = new Array(this.routeCount);
     const display = new Array(this.routeCount);
     const agency = new Array(this.routeCount);
+    const alias = new Array(this.routeCount);
     for (let i = 0; i < this.routeCount; i++) {
       const shortRaw = this.routeShortName[i] || '';
       const longRaw = this.routeLongName[i] || '';
@@ -648,8 +681,18 @@ export class TransitStore {
       long[i] = foldForSearch(longRaw);
       display[i] = foldForSearch(displayRaw);
       agency[i] = foldForSearch(agencyName);
+      // Names riders use that the feed does not carry.
+      let names = null;
+      if (branded) {
+        names = ['רכבת קלה', 'הרכבת הקלה', 'light rail', 'tram'];
+        const colour = { R1: ['הקו האדום', 'קו אדום', 'red line'], R2: ['הקו הירוק', 'קו ירוק', 'green line'], R3: ['הקו הסגול', 'קו סגול', 'purple line'] }[branded.displayName];
+        if (colour) names.push(...colour);
+      } else if (modeFamily(type, this.meta.routeTypes?.[type] ?? '') === 'rail') {
+        names = ['רכבת', 'רכבת ישראל', 'train', 'israel railways', 'rail'];
+      }
+      alias[i] = names ? names.map((n) => foldForSearch(n)) : null;
     }
-    this._routeSearch = { short, long, display, agency };
+    this._routeSearch = { short, long, display, agency, alias };
     return this._routeSearch;
   }
 
@@ -688,6 +731,12 @@ export class TransitStore {
       else if (longName.startsWith(q)) best = 3;
       else if (q.length >= 3 && idx.agency[i].includes(q)) best = 3;
       else if (longName.includes(q)) best = 4;
+      // "רכבת" / "הקו האדום": the trains themselves before the many bus lines that only
+      // have "רכבת" in a terminal's name.
+      if (q.length >= 3 && idx.alias[i]) {
+        if (idx.alias[i].includes(q)) best = Math.min(best, 0);
+        else if (idx.alias[i].some((a) => a.startsWith(q))) best = Math.min(best, 1);
+      }
       if (best === Infinity) continue;
       scored.push({ i, score: best, len: shortName.length || longName.length, near: 0 });
     }
@@ -699,7 +748,20 @@ export class TransitStore {
       }
     }
     scored.sort((a, b) => a.score - b.score || a.near - b.near || a.len - b.len);
-    return scored.slice(0, limit).map((s) => this.routeObject(s.i));
+    // One row per train line, not one per train.
+    const out = [];
+    const seenGroups = new Set();
+    for (const s of scored) {
+      const group = this.railGroup(s.i);
+      if (group) {
+        if (seenGroups.has(group)) continue;
+        seenGroups.add(group);
+      }
+      const obj = this.routeObject(s.i);
+      out.push(group ? { ...obj, trainLine: true } : obj);
+      if (out.length >= limit) break;
+    }
+    return out;
   }
 
   /** Distinct direction_id branches for a route (first headsign seen per direction). */
@@ -803,6 +865,18 @@ export class TransitStore {
         opposite[i] = pick;
       }
     }
+    // Trains: the line back is the one named the other way round ("A<->B" / "B<->A").
+    const railByName = new Map();
+    for (let i = 0; i < n; i++) {
+      if (this.railGroup(i) && !railByName.has(this.routeLongName[i])) railByName.set(this.routeLongName[i], i);
+    }
+    for (let i = 0; i < n; i++) {
+      if (!this.railGroup(i) || opposite[i] >= 0) continue;
+      const parts = String(this.routeLongName[i]).split('<->');
+      if (parts.length !== 2) continue;
+      const back = railByName.get(`${parts[1]}<->${parts[0]}`);
+      if (back !== undefined) opposite[i] = back;
+    }
     this._oppositeRoute = opposite;
   }
 
@@ -822,6 +896,22 @@ export class TransitStore {
       for (let i = 0; i < this.tripCount; i++) {
         if (this.tripRoute[i] === routeIdx && this.tripDirection[i] === want) return i;
       }
+    }
+    // A train line: the train that calls at the most stations shows the whole line.
+    const group = this.railGroup(routeIdx);
+    if (group) {
+      let pick = this.routeFirstTrip[routeIdx];
+      let most = -1;
+      for (const r of group) {
+        const t = this.routeFirstTrip[r];
+        if (t < 0) continue;
+        const stops = this.tripStopStart[t + 1] - this.tripStopStart[t];
+        if (stops > most) {
+          most = stops;
+          pick = t;
+        }
+      }
+      return pick;
     }
     return this.routeFirstTrip[routeIdx];
   }
@@ -851,11 +941,13 @@ export class TransitStore {
     }
     const shapeIdx = this.tripShape[trip];
     const geometry = shapeIdx >= 0 ? this.tripPolyline(shapeIdx) : stops.map((s) => [s.lat, s.lon]);
+    const group = this.railGroup(routeIdx);
     return {
-      line: this.routeObject(routeIdx),
+      line: group ? { ...this.routeObject(routeIdx), trainLine: true } : this.routeObject(routeIdx),
       stops,
       geometry,
-      headsign: this.tripHeadsign[trip] || '',
+      // A train's headsign is its number; a line of many trains has none.
+      headsign: group ? '' : this.tripHeadsign[trip] || '',
       direction: this.tripDirection[trip],
       directions,
       oppositeLineId,
@@ -919,6 +1011,8 @@ export class TransitStore {
     const useSkel = skel.length >= 4 && skel !== q;
     const code = query.trim();
     const isCode = /^\d{2,6}$/.test(code);
+    const parts = q.split(/\s+/).filter((w) => w.length >= 2);
+    const words = parts.length >= 2 ? parts : null;
     const scored = [];
     for (let i = 0; i < this.stopCount; i++) {
       // Match the local name and the English translation so either language works.
@@ -933,6 +1027,8 @@ export class TransitStore {
       else if (lowerName.startsWith(q) || lowerEn.startsWith(q)) best = 1;
       else if (lowerName.includes(q) || lowerEn.includes(q)) best = 2;
       else if (useSkel && this._stopSearchSkeletons[i].includes(skel)) best = 2;
+      // Several words in any order ("ירושלים נבון" for "ירושלים/יצחק נבון").
+      else if (words && (words.every((w) => lowerName.includes(w)) || words.every((w) => lowerEn.includes(w)))) best = 3;
       if (best === Infinity) continue;
       // Near the rider, a stop that starts with the text is as good a hit as one named
       // exactly that: "Azrieli Mall" used to put the mall in another city (exact name)

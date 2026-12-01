@@ -10,7 +10,7 @@ import type { LiveToastProps } from './types';
 
 const AUTO_HIDE_MS = 4000;
 
-export function LiveToast({ toast, lines, onDismiss, onTurnOff }: LiveToastProps) {
+export function LiveToast({ toast, lines, failed, onDismiss, onTurnOff }: LiveToastProps) {
   useEffect(() => {
     if (!toast || toast.count == null) return;
     const id = window.setTimeout(onDismiss, AUTO_HIDE_MS);
@@ -27,6 +27,10 @@ export function LiveToast({ toast, lines, onDismiss, onTurnOff }: LiveToastProps
   let detail = linesLabel;
   if (toast.count == null) {
     title = t('Looking for live buses…');
+  } else if (toast.count === 0 && failed) {
+    // The request itself failed: do not blame the buses.
+    title = t('Could not load live locations');
+    detail = t('Check your connection and try again');
   } else if (toast.count === 0) {
     title = t('No live location right now');
     detail = shown

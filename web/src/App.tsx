@@ -115,7 +115,24 @@ export default function App() {
   const [showDepartSheet, setShowDepartSheet] = useState(false);
   /** Destination whose home-card clock chip opened the time sheet. */
   const [homeTimePlace, setHomeTimePlace] = useState<Place | null>(null);
-  const [sortMode, setSortMode] = useState<SortMode>("fastest");
+  // The chosen order is remembered between visits (it used to reset to Fastest).
+  const [sortMode, setSortModeState] = useState<SortMode>(() => {
+    try {
+      const saved = localStorage.getItem("bmi.sortMode.v1");
+      if (saved === "best" || saved === "fastest" || saved === "fewest-transfers" || saved === "least-walking") return saved;
+    } catch {
+      /* private mode */
+    }
+    return "fastest";
+  });
+  const setSortMode = useCallback((mode: SortMode) => {
+    setSortModeState(mode);
+    try {
+      localStorage.setItem("bmi.sortMode.v1", mode);
+    } catch {
+      /* private mode */
+    }
+  }, []);
   const [transportPrefs, setTransportPrefs] = useState<TransportPrefs | undefined>(
     () => loadSettings().transportPrefs,
   );
@@ -403,6 +420,7 @@ export default function App() {
   const {
     vehicles: rawVehicles,
     loading: vehiclesLoading,
+    error: vehiclesError,
   } = useVehicles(showVehicles, vehicleBbox, null, preferredLineKeys);
   const liveLineLabels = useMemo(
     () => [...new Set(preferredLineKeys.map(liveKeyLabel))],
@@ -623,10 +641,8 @@ export default function App() {
   useEffect(() => {
     const onFavoritesChanged = () => {
       setFavTick((x) => x + 1);
-      if (loadFavorites().lines.length > 0) {
-        setLiveBuses(true);
-        saveSettings({ showLiveBuses: true });
-      }
+      // Not when the rider turned live buses off in Settings: that choice stays.
+      if (loadFavorites().lines.length > 0 && loadSettings().showLiveBuses) setLiveBuses(true);
     };
     window.addEventListener(FAVORITES_CHANGED_EVENT, onFavoritesChanged);
     return () => window.removeEventListener(FAVORITES_CHANGED_EVENT, onFavoritesChanged);
@@ -730,9 +746,9 @@ export default function App() {
     setLineSheetPeek(false);
     setActiveTab("lines");
     setShowSearch(false);
-    // Ensure live buses are on while inspecting a line on the map.
+    // Live buses are on while inspecting a line on the map (for now only: the saved
+    // setting is the rider's, and opening a line used to switch it back on for good).
     setLiveBuses(true);
-    saveSettings({ showLiveBuses: true });
     try {
       const detail = await api.lineDetail(
         id,
@@ -1119,11 +1135,18 @@ export default function App() {
   }, [activeJourney, state.from, state.to]);
 
   const departLabel = useMemo(() => {
-    if (state.arriveByTime) return t("Arrive by {time}", { time: state.arriveByTime });
+    // Another day than today is named ("Thursday 08:00"): the pill used to show the
+    // hour alone, so a trip planned for later in the week read as today's.
+    const withDay = (clock: string) => {
+      const [h, m] = clock.split(":").map(Number);
+      const day = departureDayLabel((h || 0) * 3600 + (m || 0) * 60, dayOffsetOf({ serviceDate: state.planDate }));
+      return day ? `${day} ${clock}` : clock;
+    };
+    if (state.arriveByTime) return t("Arrive by {time}", { time: withDay(state.arriveByTime) });
     if (state.when === "now") return t("Depart now");
-    if (state.departTime) return t("Depart at {time}", { time: state.departTime });
+    if (state.departTime) return t("Depart at {time}", { time: withDay(state.departTime) });
     return t("Depart at");
-  }, [state.when, state.departTime, state.arriveByTime, locale]);
+  }, [state.when, state.departTime, state.arriveByTime, state.planDate, locale]);
 
   /** Searched time (with its day when not today) for the empty-results Earlier/Later strip. */
   const emptyShiftLabel = useMemo(() => {
@@ -1579,6 +1602,7 @@ export default function App() {
         <LiveToast
           toast={liveToast}
           lines={liveLineLabels}
+          failed={Boolean(vehiclesError)}
           onDismiss={dismissLiveToast}
           onTurnOff={turnOffLiveBuses}
         />

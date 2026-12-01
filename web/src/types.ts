@@ -41,6 +41,8 @@ export interface RouteInfo {
   type: number;
   typeName: string;
   trips?: number;
+  /** A whole train line (all its trains), not one train. */
+  trainLine?: boolean;
 }
 
 export interface IntermediateStop {
@@ -296,6 +298,8 @@ export interface Line {
   agency?: string;
   /** GTFS agency_id (== SIRI OperatorRef) for live-bus matching. */
   agencyId?: string;
+  /** A whole train line (all its trains), not one train. */
+  trainLine?: boolean;
 }
 
 export interface LineDirectionOption {

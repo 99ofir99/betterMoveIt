@@ -14,7 +14,7 @@ import { watchTripLive } from './tripLive';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api';
 import { journeyLines } from './suggestedLines';
-import { saveHistoryEntry } from './history';
+import { HISTORY_CLEARED_EVENT, saveHistoryEntry } from './history';
 import { loadSettings } from './settings';
 import { dedupeJourneys, dedupePlaces, dedupeSearchResults } from './dedupeSearch';
 import { enrichWalkGeometries } from './enrichWalkGeometries';
@@ -102,6 +102,12 @@ export function useAppState(opts?: { watchLocation?: boolean }) {
   const [arriveByTime, setArriveByTime] = useState<string | null>(null);
   const [planDate, setPlanDate] = useState<string>(todayPlanDate);
   const requestRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    const onCleared = () => setRecent([]);
+    window.addEventListener(HISTORY_CLEARED_EVENT, onCleared);
+    return () => window.removeEventListener(HISTORY_CLEARED_EVENT, onCleared);
+  }, []);
 
   // Persist recents so the app is useful immediately on reopen.
   useEffect(() => {

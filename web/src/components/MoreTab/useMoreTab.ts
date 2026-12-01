@@ -4,7 +4,7 @@
 
 import { useEffect, useState } from 'react';
 import { loadSettings, saveSettings, type AppSettings } from '../../lib/settings';
-import { loadHistory, removeHistoryEntry } from '../../lib/history';
+import { clearHistory, loadHistory, removeHistoryEntry } from '../../lib/history';
 import { api } from '../../lib/api';
 import type { ServiceAlert } from '../../types';
 import type { MorePanel } from './types';
@@ -43,6 +43,10 @@ export function useMoreTab() {
     patch,
     history,
     removeHistory,
+    clearAllHistory: () => {
+      clearHistory();
+      setHistory([]);
+    },
     alerts,
     alertsLoading,
   };
