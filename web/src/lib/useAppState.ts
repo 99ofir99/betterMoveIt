@@ -33,7 +33,8 @@ import type {
   TransitLeg,
 } from '../types';
 import { t } from './i18n';
-import { mergePlaces, photonSearchDirect } from './photonDirect';
+import { photonSearchDirect } from './photonDirect';
+import { combinePlaces, smartPlaceSearch, type SmartPlaces } from './smartPlaces';
 
 export type Panel = 'plan' | 'journeys' | 'stop';
 
@@ -546,16 +547,17 @@ export function useStopSearch(query: string, bias?: { lat: number; lon: number }
       let stops: SearchResult[] = [];
       let server: SearchResult[] = [];
       let direct: SearchResult[] = [];
+      let smart: SmartPlaces = { addresses: [], near: [] };
       let pending = 0;
       const show = () => {
         if (ctrl.signal.aborted) return;
         const stopKeys = new Set(stops.map((s) => `${s.lat?.toFixed(4)},${s.lon?.toFixed(4)}`));
-        const uniquePlaces = mergePlaces(server, direct).filter(
+        const uniquePlaces = combinePlaces(trimmed, { smart, server, photon: direct }).filter(
           (p) => !stopKeys.has(`${p.lat?.toFixed(4)},${p.lon?.toFixed(4)}`)
         );
         setResults(dedupeSearchResults([...stops, ...uniquePlaces]));
       };
-      const run = (p: Promise<SearchResult[]>, put: (r: SearchResult[]) => void) => {
+      const run = <T,>(p: Promise<T>, put: (r: T) => void) => {
         pending += 1;
         p.then((r) => {
           put(r);
@@ -571,6 +573,7 @@ export function useStopSearch(query: string, bias?: { lat: number; lon: number }
       if (trimmed.length >= 2) {
         run(api.geocodeSearch(trimmed, stableBias, ctrl.signal), (r) => (server = r));
         run(photonSearchDirect(trimmed, stableBias, ctrl.signal), (r) => (direct = r));
+        run(smartPlaceSearch(trimmed, stableBias, ctrl.signal), (r) => (smart = r));
       }
     }, delayMs);
 

@@ -4,6 +4,7 @@
  * asleep, restarting or slow: whichever answers first is shown, the other joins.
  */
 import type { SearchResult } from '../types';
+import { normalizePlaceQuery } from './placeQuery';
 
 interface PhotonProps {
   name?: string;
@@ -25,7 +26,7 @@ export function photonLabel(p: PhotonProps = {}): string {
   return out.slice(0, 3).join(', ');
 }
 
-export function photonResults(json: unknown): SearchResult[] {
+export function photonResults(json: unknown, max = 5): SearchResult[] {
   const features =
     (json as { features?: { properties?: PhotonProps; geometry?: { coordinates?: number[] } }[] })?.features ?? [];
   const out: SearchResult[] = [];
@@ -36,7 +37,7 @@ export function photonResults(json: unknown): SearchResult[] {
     const name = photonLabel(f.properties);
     if (!name || !Number.isFinite(lat) || !Number.isFinite(lon)) continue;
     out.push({ kind: 'place', name, lat: Number(lat), lon: Number(lon) });
-    if (out.length >= 5) break;
+    if (out.length >= max) break;
   }
   return out;
 }
@@ -47,10 +48,10 @@ const TIMEOUT_MS = 8000;
 export async function photonSearchDirect(
   q: string,
   bias?: { lat: number; lon: number } | null,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  max = 5
 ): Promise<SearchResult[]> {
-  // iPhone's Hebrew keyboard types ׳ (geresh); OSM names use ' ("ג'ירף").
-  q = q.replace(/[\u05F3\u2019\u2018]/g, "'").replace(/[\u05F4\u201C\u201D]/g, '"');
+  q = normalizePlaceQuery(q);
   if (q.trim().length < 2) return [];
   const ctrl = new AbortController();
   const onAbort = () => ctrl.abort();
@@ -58,11 +59,11 @@ export async function photonSearchDirect(
   const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
   try {
     // bbox = Israel and the West Bank; Photon has no country filter.
-    let url = `https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=8&bbox=34.2,29.4,35.95,33.4`;
+    let url = `https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=${max + 3}&bbox=34.2,29.4,35.95,33.4`;
     if (bias) url += `&lat=${bias.lat}&lon=${bias.lon}`;
     const res = await fetch(url, { signal: ctrl.signal });
     if (!res.ok) return [];
-    return photonResults(await res.json());
+    return photonResults(await res.json(), max);
   } catch (e) {
     if (signal?.aborted) throw e;
     return [];
