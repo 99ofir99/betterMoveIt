@@ -255,8 +255,10 @@ export class TransitStore {
     const total = start[this.stopCount];
 
     // Entries encode (trip, stop_times row). Departure is read from stDeparture
-    // via stopTripRow so we don't keep a third 9.6M Int32 copy (~38MB).
+    // via stopTripRowAt so we don't keep a third 9.6M Int32 copy (~38MB).
     const entryTrip = new Int32Array(total);
+    // The row is stored as the stop's position inside its trip (row − trip's first row):
+    // a Uint16 instead of an Int32 saves ~20MB on the 7-day store.
     const entryRow = new Int32Array(total);
     const cursor = Int32Array.from(start.subarray(0, this.stopCount));
     const depAt = (idx) => this.stDeparture[entryRow[idx]];
@@ -301,13 +303,24 @@ export class TransitStore {
 
     this.stopTripStart = start;
     this.stopTripTrip = entryTrip;
-    this.stopTripRow = entryRow;
+    const off = new Uint16Array(total);
+    for (let i = 0; i < total; i++) {
+      const k = entryRow[i] - this.tripStopStart[entryTrip[i]];
+      if (k < 0 || k > 0xffff) throw new Error(`trip ${entryTrip[i]} has more than 65535 stops`);
+      off[i] = k;
+    }
+    this.stopTripOff = off;
     this.buildMs = Date.now() - t0;
   }
 
   /** Departure seconds for an entry in the stop→trip index. */
+  /** stop_times row of an entry in the full stop→trip index. */
+  stopTripRowAt(idx) {
+    return this.tripStopStart[this.stopTripTrip[idx]] + this.stopTripOff[idx];
+  }
+
   stopTripDepAt(idx) {
-    return this.stDeparture[this.stopTripRow[idx]];
+    return this.stDeparture[this.stopTripRowAt(idx)];
   }
 
   /**
@@ -433,7 +446,7 @@ export class TransitStore {
 
   /** Departure seconds for an entry in a day-filtered stop→trip index. */
   dayStopTripDepAt(day, idx) {
-    return this.stDeparture[this.stopTripRow[day.pos[idx]]];
+    return this.stDeparture[this.stopTripRowAt(day.pos[idx])];
   }
 
   /** First day-index entry at `stop` with dep >= timeSec. */

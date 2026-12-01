@@ -7,7 +7,7 @@
   "scripts": {
     "dev": "node --watch src/index.js",
     "dev:debug": "node --inspect --watch src/index.js",
-    "start": "node src/index.js"
+    "start": "node --max-semi-space-size=2 --max-old-space-size=200 src/index.js"
   },
   "dependencies": {
     "compression": "^1.7.4",

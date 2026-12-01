@@ -859,7 +859,7 @@ export class JourneyPlanner {
           if (banned && banned.has(s.tripRoute[trip])) continue;
           if (!useDay && activeService && !activeService[s.tripService[trip]]) continue;
 
-          const row = s.stopTripRow[useDay ? dayPos[idx] : idx];
+          const row = s.stopTripRowAt(useDay ? dayPos[idx] : idx);
           // Seconds a tracked bus runs late; what it reaches is reached that much later.
           let late = 0;
           if (liveDelay) {
@@ -1158,7 +1158,7 @@ export class JourneyPlanner {
         const prev = bestByName.get(sn);
         if (prev && prev.departure <= dep) continue;
 
-        const row = s.stopTripRow[useDay ? day.pos[idx] : idx];
+        const row = s.stopTripRowAt(useDay ? day.pos[idx] : idx);
         const tEnd = s.tripStopStart[trip + 1];
         let hit = null;
         for (let r = row + 1; r < tEnd; r++) {
