@@ -11423,3 +11423,16 @@ button.home-card-dots__dot {
   color: var(--text);
   font-weight: 600;
 }
+
+/* Full-screen tabs start at the very top of the screen. In the installed iPhone app
+   that is under the clock and notch (iOS blurs it there): start below it. The inset
+   is 0 in a browser tab, so nothing moves there. */
+.tab-screen .lines-header {
+  padding-top: calc(14px + env(safe-area-inset-top, 0px));
+}
+.tab-screen .fav-tab__header {
+  padding-top: calc(18px + env(safe-area-inset-top, 0px));
+}
+.tab-screen .more-tab {
+  padding-top: calc(16px + env(safe-area-inset-top, 0px));
+}
