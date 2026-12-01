@@ -182,6 +182,23 @@ html.vv-gap #root {
   transform: translateZ(0);
 }
 
+/* lib/visualViewportFix.ts: installed iPhone app laid out shorter than the screen.
+   Stretch the app to the full screen; layout containment (no GPU layer, so text stays
+   crisp) makes it the frame for the fixed tab bar and sheets. */
+html.ios-gap,
+html.ios-gap body {
+  height: var(--ios-full-h);
+}
+html.ios-gap #root {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--ios-full-h);
+  overflow: hidden;
+  contain: layout;
+}
+
 /* MapLibre positions markers with physical offsets; an RTL page shifts them
    off their coordinates (Hebrew UI showed buses/stops in the wrong place).
    Markers must stay position:absolute — relative overrides put them in normal
