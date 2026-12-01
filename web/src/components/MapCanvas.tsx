@@ -232,6 +232,9 @@ function upsertGlowLineLayer(
   }
 }
 
+/** Live location pressed: how long to wait for the first bus answer before "none found". */
+const FOCUS_GIVE_UP_MS = 20_000;
+
 export function MapCanvas({
   center,
   stops,
@@ -621,9 +624,11 @@ export function MapCanvas({
     // Re-check once the first poll has had time to land, even if nothing changed.
     const t = window.setTimeout(() => setFocusTick((n) => n + 1), 2500);
     const t2 = window.setTimeout(() => setFocusTick((n) => n + 1), 9500);
+    const t3 = window.setTimeout(() => setFocusTick((n) => n + 1), FOCUS_GIVE_UP_MS + 500);
     return () => {
       window.clearTimeout(t);
       window.clearTimeout(t2);
+      window.clearTimeout(t3);
     };
   }, [liveFocus?.key]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -634,9 +639,10 @@ export function MapCanvas({
     if (!map || !pending) return;
     const positions = layer?.positions() ?? [];
     if (!positions.length) {
-      // First poll may still be in flight — give it a few seconds before giving up.
+      // First poll may still be in flight (a slow phone network can take 10 s+):
+      // wait for its answer, and only give up early once it came back empty.
       const waited = Date.now() - pending.since;
-      if (waited > 9000 || (waited > 2000 && !liveFocusLoading)) {
+      if (waited > FOCUS_GIVE_UP_MS || (waited > 2000 && !liveFocusLoading)) {
         pendingFocusRef.current = null;
         onLiveFocusDoneRef.current?.(0);
       }
