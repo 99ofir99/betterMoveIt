@@ -13,6 +13,18 @@ function liveEntry(store, live, trip, row, dateInt) {
   return liveStopEta(store, lt, row, live.nowMs) ?? undefined;
 }
 
+/**
+ * Destination text of a trip. Some operators (Jerusalem light rail) leave the headsign
+ * empty; the board then showed a bare line number with no direction, so fall back to
+ * the name of the trip's last stop.
+ */
+function headsignOf(store, trip) {
+  const h = store.tripHeadsign[trip];
+  if (h) return h;
+  const lastRow = store.tripStopStart[trip + 1] - 1;
+  return lastRow >= store.tripStopStart[trip] ? store.stopName[store.stStopIdx[lastRow]] || '' : '';
+}
+
 /** Yesterday's trips with GTFS times past 24:00 still run until ~05:00. */
 const NIGHT_OVERFLOW_SEC = 6 * 3600;
 
@@ -28,6 +40,9 @@ function collectDepartures(store, stopIdx, dateInt, dow, seconds, horizon, dayOf
     const absDep = dep + dayOffsetSec;
     if (absDep > absNow + horizon) break;
     const trip = day.trips[idx];
+    // A bus reaching its last stop is not a departure: the drop-off bay of a central
+    // station used to list every arriving line as "leaving in 4 min".
+    if (day.rows[idx] === store.tripStopStart[trip + 1] - 1) continue;
     const eta = liveEntry(store, live, trip, day.rows[idx], dateInt);
     // Gone already (it may have run early), or untracked and past its time.
     if (eta?.passed) continue;
@@ -38,7 +53,7 @@ function collectDepartures(store, stopIdx, dateInt, dow, seconds, horizon, dayOf
     if (perKey) {
       // Long horizons (rest of the day) would list every trip of a busy stop; the board only
       // shows a few per line+destination, so stop counting a group once it has enough.
-      const k = `${routeIdx}|${store.tripHeadsign[trip]}`;
+      const k = `${routeIdx}|${headsignOf(store, trip)}`;
       const n = perKey.get(k) || 0;
       if (n >= PER_GROUP) continue;
       perKey.set(k, n + 1);
@@ -50,7 +65,7 @@ function collectDepartures(store, stopIdx, dateInt, dow, seconds, horizon, dayOf
       departure: scheduled + delaySec,
       scheduled,
       minutes: Math.max(0, Math.round(etaSec / 60)),
-      headsign: store.tripHeadsign[trip],
+      headsign: headsignOf(store, trip),
       route: store.routeObject(routeIdx),
       direction: store.tripDirection[trip],
       live: false,

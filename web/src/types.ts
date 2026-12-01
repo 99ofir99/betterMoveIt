@@ -177,6 +177,8 @@ export interface PlanResponse {
 
 export interface SearchResult {
   kind: "stop" | "line" | "place";
+  /** Stops: metres from the point the search was biased to (the rider). */
+  distance?: number;
   id?: string;
   name: string;
   nameEn?: string;

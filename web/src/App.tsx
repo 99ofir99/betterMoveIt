@@ -1406,6 +1406,8 @@ export default function App() {
       } else if (slot === "to") {
         void state.useMyLocationAsOrigin().then((origin) => {
           if (origin) void searchRoutes(origin, place);
+          // No location (permission off): ask for the starting point instead of doing nothing.
+          else setShowPlanForm(true);
         });
       }
     },
@@ -1425,6 +1427,8 @@ export default function App() {
         else {
           void state.useMyLocationAsOrigin().then((origin) => {
             if (origin) void searchRoutes(origin, place);
+            // No location (permission off): ask for the starting point instead of doing nothing.
+            else setShowPlanForm(true);
           });
         }
       } else if (state.to) {
@@ -1480,11 +1484,16 @@ export default function App() {
   );
 
   const replayTrip = useCallback(
-    (from: Place, to: Place) => {
-      state.selectPlace(from, "from");
+    async (from: Place, to: Place) => {
       state.selectPlace(to, "to");
       setActiveTab("directions");
-      void searchRoutes(from, to, { forceNow: true });
+      // "My location → X" means from where I am now, not from where I stood when the
+      // trip was saved (it used to plan from the old spot, 15 km away).
+      const wasMyLocation =
+        !from.stopId && (from.label === "My location" || from.label === t("My location"));
+      const origin = (wasMyLocation ? await state.useMyLocationAsOrigin() : null) ?? from;
+      if (origin === from) state.selectPlace(from, "from");
+      void searchRoutes(origin, to, { forceNow: true });
     },
     [searchRoutes, state],
   );
@@ -1627,7 +1636,7 @@ export default function App() {
                 openLine(String(group.route.index), { direction: group.direction, stop })
               }
               onOpenMore={() => setActiveTab("more")}
-              onAddFavorite={() => openSearch("to")}
+              onAddFavorite={() => setActiveTab("favorites")}
               onPlanManually={() => setShowPlanForm(true)}
               locationDenied={!state.gpsAllowed && !state.userLocation}
               onRetryLocation={() => void state.locate()}
@@ -2138,6 +2147,8 @@ export default function App() {
               else {
                 void state.useMyLocationAsOrigin().then((origin) => {
                   if (origin) void searchRoutes(origin, place);
+                  // No location (permission off): ask for the starting point instead of doing nothing.
+                  else setShowPlanForm(true);
                 });
               }
             } else {
@@ -2155,6 +2166,8 @@ export default function App() {
               else {
                 void state.useMyLocationAsOrigin().then((origin) => {
                   if (origin) void searchRoutes(origin, place);
+                  // No location (permission off): ask for the starting point instead of doing nothing.
+                  else setShowPlanForm(true);
                 });
               }
             } else {
@@ -2162,6 +2175,8 @@ export default function App() {
               setActiveTab("directions");
               void state.useMyLocationAsOrigin().then((origin) => {
                 if (origin) void searchRoutes(origin, place);
+                // No location (permission off): ask for the starting point instead of doing nothing.
+                else setShowPlanForm(true);
               });
             }
           }}

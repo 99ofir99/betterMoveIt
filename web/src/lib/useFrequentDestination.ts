@@ -182,8 +182,12 @@ export function useFrequentDestination(
     // Candidates: saved places in order, then recent trips. Skip any place the
     // user is already at, so at home the card shows work (the next saved place).
     const favs = loadFavorites();
+    // Home and Work lead, whatever was saved last: at home the card goes to Work,
+    // not to the place added most recently.
+    const rank = (kind: string) => (kind === 'home' ? 0 : kind === 'work' ? 1 : 2);
+    const saved = [...favs.places].sort((a, b) => rank(a.kind) - rank(b.kind));
     const candidates: Place[] = [
-      ...favs.places.map((f) => ({ label: f.label, lat: f.place.lat, lon: f.place.lon })),
+      ...saved.map((f) => ({ label: f.label, lat: f.place.lat, lon: f.place.lon })),
       ...loadHistory().map((h) => h.to),
     ];
     // Places a plan showed to be a short walk from here count as "already there":

@@ -70,7 +70,9 @@ export function useNearbyTab(center: LatLon, locating: boolean) {
         setError(friendlyError("Couldn't load nearby stops. Try again in a moment."));
       }
     } finally {
-      setLoading(false);
+      // A cancelled load is replaced by a newer one: leave "loading" to it, or the list
+      // says "0 stops in this area" while the real answer is still on its way.
+      if (!signal?.aborted) setLoading(false);
     }
   }, []);
 

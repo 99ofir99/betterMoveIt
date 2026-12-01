@@ -40,6 +40,8 @@ function toggleLocationFavorite(place: Place): void {
 }
 
 /** Debounce for our own stop/line search. */
+/** Stops farther than this from the rider are listed after the places. */
+const FAR_STOP_M = 25_000;
 const MAIN_SEARCH_DELAY_MS = 160;
 /** Debounce for the place geocoder; stops show first, places join right after. */
 const PLACE_SEARCH_DELAY_MS = 350;
@@ -149,10 +151,11 @@ export function useGlobalSearch(bias: LatLon | null, target: SearchTarget) {
         p.lon != null &&
         !existing.has(`${p.lat.toFixed(4)},${p.lon.toFixed(4)}`)
     );
-    const merged =
-      target === 'any'
-        ? [...main, ...uniquePlaces]
-        : [...main.filter((r) => r.kind !== 'line'), ...uniquePlaces];
+    // Stops far from the rider go below the places: typing a town's name used to list
+    // a dozen stops of a same-named street 50 km away before the town itself.
+    const far = (r: SearchResult) => r.kind === 'stop' && (r.distance ?? 0) > FAR_STOP_M;
+    const mine = target === 'any' ? main : main.filter((r) => r.kind !== 'line');
+    const merged = [...mine.filter((r) => !far(r)), ...uniquePlaces, ...mine.filter(far)];
     return dedupeSearchResults(merged);
   }, [main, places, target]);
 

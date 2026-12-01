@@ -14,7 +14,7 @@ import { lineDisplayColor } from '../lib/lineColor';
 import { busesAfterPlanned, legBoardingEta, type LeaveEtaEntry } from '../lib/boardingEta';
 import { useClockTick } from '../lib/useClockTick';
 import { isHeavyRailRoute, transitDestinationLabel } from '../lib/railLabel';
-import { api } from '../lib/api';
+import { watchStopBoard } from '../lib/sharedStopBoard';
 import { previewLegs } from '../lib/previewLegs';
 import { journeyDayLabel } from '../lib/journeyStale';
 import { useLiveJourney } from '../lib/liveJourney';
@@ -197,25 +197,11 @@ function JourneyCardFooter({
     const stopId = firstTransit.from.stopId;
     const altRoutes = firstTransitAlts ?? [firstTransit.route];
 
-    const ctrl = new AbortController();
-    const poll = () => {
-      void api
-        .stopDepartures(stopId, ctrl.signal)
-        .then((board) => {
-          if (ctrl.signal.aborted) return;
-          setLater(busesAfterPlanned(board.departures, altRoutes, plannedTrip, 2));
-        })
-        .catch(() => {
-          if (!ctrl.signal.aborted) setLater([]);
-        });
-    };
-    poll();
-    // Refresh board every 20s so ETAs track the bus (Moovit cadence).
-    const id = window.setInterval(poll, 20_000);
-    return () => {
-      ctrl.abort();
-      window.clearInterval(id);
-    };
+    // Board refreshed every 20s so ETAs track the bus (Moovit cadence); cards that
+    // board at the same stop share one request (sharedStopBoard).
+    return watchStopBoard(stopId, (departures) => {
+      setLater(departures ? busesAfterPlanned(departures, altRoutes, plannedTrip, 2) : []);
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [departNow, firstTransit?.from.stopId, altNamesKey, plannedTrip]);
 

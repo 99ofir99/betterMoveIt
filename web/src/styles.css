@@ -11407,3 +11407,16 @@ button.home-card-dots__dot {
   color: var(--text);
   font-weight: 600;
 }
+
+/* Narrow phones: Stop · Live location · Share must all fit (Share used to hang off the edge). */
+@media (max-width: 400px) {
+  .ld-pills {
+    gap: 6px;
+    padding-inline: 8px;
+  }
+  .ld-pills .action-pill {
+    gap: 6px;
+    padding-inline: 10px 12px;
+    font-size: 14px;
+  }
+}

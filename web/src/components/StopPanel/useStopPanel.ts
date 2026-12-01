@@ -5,6 +5,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../../lib/api';
+import { friendlyError } from '../../lib/friendlyError';
 import { isFavoriteStop, toggleFavoriteStop } from '../../lib/favorites';
 import type { Stop, StopDeparturesResponse } from '../../types';
 
@@ -26,8 +27,8 @@ export function useStopPanel(stopId: string, stop: Stop) {
       .then((d) => {
         if (!ctrl.signal.aborted) setData(d);
       })
-      .catch((e) => {
-        if (!ctrl.signal.aborted) setError(String((e as Error).message ?? e));
+      .catch(() => {
+        if (!ctrl.signal.aborted) setError(friendlyError());
       });
     return () => ctrl.abort();
   }, [stopId, tick]);

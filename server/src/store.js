@@ -154,13 +154,24 @@ export class TransitStore {
     this.tripShape = new Int32Array(tripCount);
     this.tripDirection = new Int8Array(tripCount);
     this.tripHeadsign = new Array(tripCount);
+    // MOT writes destinations as "city_stop" ("רמלה_תחנה מרכזית"); riders saw the raw
+    // underscore on every board and card. Cleaned once per distinct text.
+    const headsigns = new Map();
+    const headsignAt = (idx) => {
+      let h = headsigns.get(idx);
+      if (h === undefined) {
+        h = String(this.tripStrings[idx] ?? '').replace(/_/g, ' ').replace(/\s+/g, ' ').trim();
+        headsigns.set(idx, h);
+      }
+      return h;
+    };
     for (let i = 0; i < tripCount; i++) {
       const o = 8 + i * 18;
       this.tripRoute[i] = tView.getInt32(o, true);
       this.tripService[i] = tView.getInt32(o + 4, true);
       this.tripShape[i] = tView.getInt32(o + 8, true);
       const hIdx = tView.getInt32(o + 12, true);
-      this.tripHeadsign[i] = hIdx >= 0 ? this.tripStrings[hIdx] : '';
+      this.tripHeadsign[i] = hIdx >= 0 ? headsignAt(hIdx) : '';
       this.tripDirection[i] = tView.getInt8(o + 16);
       const routeIdx = this.tripRoute[i];
       if (routeIdx >= 0 && this.routeFirstTrip[routeIdx] < 0) {
@@ -333,6 +344,11 @@ export class TransitStore {
       this._dayIndexes.set(key, cached);
       return cached;
     }
+    // Make room before building: a day is ~36 MB of typed arrays on the national feed,
+    // and a third one alive next to the two cached ran a 512 MB server out of memory.
+    while (this._dayIndexes.size >= 2) {
+      this._dayIndexes.delete(this._dayIndexes.keys().next().value);
+    }
 
     const activeSvc = new Uint8Array(this.services.length);
     for (let i = 0; i < this.services.length; i++) {
@@ -369,10 +385,6 @@ export class TransitStore {
     }
 
     const day = { key, dateInt, dow, start, trips, rows, activeSvc, total };
-    while (this._dayIndexes.size >= 2) {
-      const oldest = this._dayIndexes.keys().next().value;
-      this._dayIndexes.delete(oldest);
-    }
     this._dayIndexes.set(key, day);
     return day;
   }
@@ -589,21 +601,22 @@ export class TransitStore {
     return this.routeShortNameByGtfsId.get(String(lineRef)) || '';
   }
 
-  /** Line search by short or long name (Hebrew/English digits and text). */
-  searchRoutes(query, limit = 40) {
-    const q = foldForSearch(query.trim());
-    if (!q) return [];
-    const scored = [];
+  /** Folded names of every route, built once (folding 7,700 routes per keystroke took seconds on a small CPU). */
+  _routeSearchIndex() {
+    if (this._routeSearch) return this._routeSearch;
+    const short = new Array(this.routeCount);
+    const long = new Array(this.routeCount);
+    const display = new Array(this.routeCount);
+    const agency = new Array(this.routeCount);
     for (let i = 0; i < this.routeCount; i++) {
       const shortRaw = this.routeShortName[i] || '';
       const longRaw = this.routeLongName[i] || '';
-      const shortName = foldForSearch(shortRaw);
-      const longName = foldForSearch(longRaw);
       const agencyId = this.routeAgency[i] || '';
+      const agencyName = this.agencyName(agencyId) || agencyId;
       const type = this.routeType[i];
       const branded = brandLightRailRoute({
         agencyId,
-        agencyName: this.agencyName(agencyId) || agencyId,
+        agencyName,
         shortName: shortRaw,
         longName: longRaw,
         type,
@@ -615,17 +628,61 @@ export class TransitStore {
         const trainNum = trip >= 0 ? String(this.tripHeadsign[trip] || '').trim() : '';
         displayRaw = shortRaw || trainNum;
       }
-      const displayName = foldForSearch(displayRaw);
+      short[i] = foldForSearch(shortRaw);
+      long[i] = foldForSearch(longRaw);
+      display[i] = foldForSearch(displayRaw);
+      agency[i] = foldForSearch(agencyName);
+    }
+    this._routeSearch = { short, long, display, agency };
+    return this._routeSearch;
+  }
+
+  /** Metres from a point to the nearest stop of a route's representative trip. */
+  _routeDistance(routeIdx, lat, lon) {
+    const trip = this.routeFirstTrip?.[routeIdx] ?? -1;
+    if (trip < 0) return Infinity;
+    let best = Infinity;
+    for (let r = this.tripStopStart[trip]; r < this.tripStopStart[trip + 1]; r++) {
+      const st = this.stStopIdx[r];
+      const d = haversine(lat, lon, this.stopLat[st], this.stopLon[st]);
+      if (d < best) best = d;
+    }
+    return best;
+  }
+
+  /**
+   * Line search by short or long name (Hebrew/English digits and text), or by operator
+   * ("רכבת" finds Israel Railways). With `near`, lines that pass close to the rider lead
+   * within each match tier: "1" has 118 lines nationwide, and the one outside your door
+   * used to be number 51 of a list cut at 40.
+   */
+  searchRoutes(query, limit = 40, near = null) {
+    const q = foldForSearch(query.trim());
+    if (!q) return [];
+    const idx = this._routeSearchIndex();
+    const scored = [];
+    for (let i = 0; i < this.routeCount; i++) {
+      const shortName = idx.short[i];
+      const longName = idx.long[i];
+      const displayName = idx.display[i];
       let best = Infinity;
       if (shortName === q || displayName === q) best = 0;
       else if (shortName.startsWith(q) || displayName.startsWith(q)) best = 1;
       else if (shortName.includes(q) || displayName.includes(q)) best = 2;
       else if (longName.startsWith(q)) best = 3;
+      else if (q.length >= 3 && idx.agency[i].includes(q)) best = 3;
       else if (longName.includes(q)) best = 4;
       if (best === Infinity) continue;
-      scored.push({ i, score: best, len: shortName.length || longName.length });
+      scored.push({ i, score: best, len: shortName.length || longName.length, near: 0 });
     }
-    scored.sort((a, b) => a.score - b.score || a.len - b.len);
+    if (near && Number.isFinite(near.lat) && Number.isFinite(near.lon)) {
+      // Close (walkable / same town / same region) before far; ties keep the old order.
+      for (const s of scored) {
+        const d = this._routeDistance(s.i, near.lat, near.lon);
+        s.near = d < 1500 ? 0 : d < 8000 ? 1 : d < 30000 ? 2 : 3;
+      }
+    }
+    scored.sort((a, b) => a.score - b.score || a.near - b.near || a.len - b.len);
     return scored.slice(0, limit).map((s) => this.routeObject(s.i));
   }
 
@@ -679,6 +736,53 @@ export class TransitStore {
             break;
           }
           if (pick < 0) pick = j;
+        }
+        opposite[i] = pick;
+      }
+    }
+    // Second pass, by the stops themselves: MOT sometimes names one terminal's city
+    // differently on the two directions (Dan 5: "Tel Aviv" one way, "Holon" back), so
+    // the names never match. Same number + operator whose run starts where this one
+    // ends and ends where it starts is the way back.
+    const ends = (r) => {
+      const trip = this.routeFirstTrip[r];
+      if (trip == null || trip < 0) return null;
+      const a = this.tripStopStart[trip];
+      const b = this.tripStopStart[trip + 1] - 1;
+      if (!(b > a)) return null;
+      const first = this.stStopIdx[a];
+      const last = this.stStopIdx[b];
+      return { first, last };
+    };
+    const gap = (x, y) => haversine(this.stopLat[x], this.stopLon[x], this.stopLat[y], this.stopLon[y]);
+    /** @type {Map<string, number[]>} */
+    const byLine = new Map();
+    for (let i = 0; i < n; i++) {
+      const short = this.routeShortName[i] || '';
+      if (!short) continue;
+      const k = `${short}\0${this.routeAgency[i] || ''}`;
+      let list = byLine.get(k);
+      if (!list) byLine.set(k, (list = []));
+      list.push(i);
+    }
+    for (const list of byLine.values()) {
+      if (list.length < 2) continue;
+      for (const i of list) {
+        if (opposite[i] >= 0) continue;
+        const e = ends(i);
+        // A loop line starts and ends at one place: every variant would "match".
+        if (!e || gap(e.first, e.last) < 500) continue;
+        let pick = -1;
+        let best = 800;
+        for (const j of list) {
+          if (j === i) continue;
+          const o = ends(j);
+          if (!o) continue;
+          const d = Math.max(gap(e.first, o.last), gap(e.last, o.first));
+          if (d < best) {
+            best = d;
+            pick = j;
+          }
         }
         opposite[i] = pick;
       }
@@ -769,13 +873,34 @@ export class TransitStore {
     return limit < out.length ? out.slice(0, limit) : out;
   }
 
+  /**
+   * True when some ride can be boarded at this stop. A drop-off bay (every trip ends
+   * there) has nothing to wait for, so "stations near me" leaves it out.
+   */
+  stopHasDepartures(stopIdx) {
+    if (!this._stopBoards) {
+      const boards = new Uint8Array(this.stopCount);
+      for (let t = 0; t < this.tripCount; t++) {
+        const last = this.tripStopStart[t + 1] - 1;
+        for (let r = this.tripStopStart[t]; r < last; r++) boards[this.stStopIdx[r]] = 1;
+      }
+      this._stopBoards = boards;
+    }
+    return this._stopBoards[stopIdx] === 1;
+  }
+
   searchStops(query, limit = 20, bias = null) {
     const q = foldForSearch(query.trim());
     if (!q) return [];
     if (!this._stopSearchKeys) {
       this._stopSearchKeys = this.stopName.map((n) => foldForSearch(n || ''));
       this._stopSearchKeysEn = this.stopNameEn.map((n) => foldForSearch(n || ''));
+      this._stopSearchSkeletons = this._stopSearchKeys.map(hebrewSkeleton);
     }
+    // Hebrew is written with or without its helper letters ("בילינסון" / "בלינסון"):
+    // when the plain text misses, compare without them.
+    const skel = hebrewSkeleton(q);
+    const useSkel = skel.length >= 4 && skel !== q;
     const scored = [];
     for (let i = 0; i < this.stopCount; i++) {
       // Match the local name and the English translation so either language works.
@@ -788,7 +913,12 @@ export class TransitStore {
       if (lowerName === q || lowerEn === q) best = 0;
       else if (lowerName.startsWith(q) || lowerEn.startsWith(q)) best = 1;
       else if (lowerName.includes(q) || lowerEn.includes(q)) best = 2;
+      else if (useSkel && this._stopSearchSkeletons[i].includes(skel)) best = 2;
       if (best === Infinity) continue;
+      // Near the rider, a stop that starts with the text is as good a hit as one named
+      // exactly that: "Azrieli Mall" used to put the mall in another city (exact name)
+      // above "Azrieli Mall/Begin Rd" two streets away.
+      if (bias && best === 0) best = 1;
       // Distance from the map centre keeps same-named stops in other cities
       // from crowding out the one the user actually means.
       const dist = bias
@@ -799,7 +929,9 @@ export class TransitStore {
     // Exact and prefix hits always rank above substring hits; within a tier the
     // closest stop wins, which is what "Central Station" should mean near you.
     scored.sort((a, b) => a.score - b.score || a.dist - b.dist || a.len - b.len);
-    return scored.slice(0, limit).map((s) => this.stopObject(s.i));
+    return scored.slice(0, limit).map((s) =>
+      bias ? { ...this.stopObject(s.i), distance: Math.round(s.dist) } : this.stopObject(s.i),
+    );
   }
 
   /** Absolute epoch-seconds for a service index on a given YYYYMMDD. */
@@ -887,6 +1019,11 @@ export function foldForSearch(s) {
     .replace(/''/g, '"')
     .replace(/[\u05F3\u2018\u2019`]/g, "'")
     .replace(/["\u05F4\u201C\u201D]/g, '');
+}
+
+/** Folded Hebrew text without the vowel letters yod / vav (spelling variants match). */
+function hebrewSkeleton(folded) {
+  return String(folded).replace(/[\u05D5\u05D9]/g, '');
 }
 
 export function haversine(lat1, lon1, lat2, lon2) {

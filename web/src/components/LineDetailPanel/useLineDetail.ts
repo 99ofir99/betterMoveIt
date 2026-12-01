@@ -21,7 +21,7 @@ import type {
   LineScheduleResponse,
   LineScheduleStop,
 } from '../../types';
-import { t } from '../../lib/i18n';
+import { t, seqArrow } from '../../lib/i18n';
 
 export function useLineDetail(
   lineId: string,
@@ -168,13 +168,16 @@ export function useLineDetail(
       : feedDestination || displayStops[displayStops.length - 1]?.name || '';
     const dest = clean(destRaw);
     const origin = clean(displayStops[0]?.name ?? '');
-    if (dest && origin) return `${dest} ← ${origin}`;
+    // Destination first (Moovit); the arrow runs from the origin to it in both directions
+    // of text: "Dest ← Origin" in English, "יעד → מוצא" in Hebrew.
+    if (dest && origin) return `${dest} ${seqArrow() === '\u2190' ? '\u2192' : '\u2190'} ${origin}`;
     return dest || origin || t('Line');
   }, [displayStops, feedDestination, reversed]);
 
   const multiGtfs = directionOptions.length > 1;
-  const canChangeDirection =
-    multiGtfs || Boolean(oppositeLineId && onSwitchLine) || displayStops.length > 1;
+  // Only a real other direction (its own stops and times). Flipping the stop list in the
+  // app showed the way back with the stops and times of the way there.
+  const canChangeDirection = multiGtfs || Boolean(oppositeLineId && onSwitchLine);
 
   const changeDirection = useCallback(() => {
     setBoardIndex(null);

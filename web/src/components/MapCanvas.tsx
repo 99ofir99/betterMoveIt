@@ -266,6 +266,8 @@ export function MapCanvas({
   onVehicleClickRef.current = onVehicleClick;
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
+  /** Latest route fit; a newer one cancels the delayed re-fit of an older one. */
+  const fitTokenRef = useRef(0);
   const markersRef = useRef<maplibregl.Marker[]>([]);
   const vehicleLayerRef = useRef<LiveVehicleLayer | null>(null);
   const onLiveFocusDoneRef = useRef(onLiveFocusDone);
@@ -930,8 +932,7 @@ export function MapCanvas({
           ];
           const sidePad = 36;
           // Defer one frame so a newly opened peek/half sheet is in the DOM for padding.
-          requestAnimationFrame(() => {
-            if (!mapRef.current) return;
+          const fit = (duration: number): number => {
             const pad = getOverlayCameraPadding(map.getContainer());
             // Short visible band (sheet raised): don't spend it on a big top margin.
             const band = map.getContainer().clientHeight - pad.bottom;
@@ -943,8 +944,22 @@ export function MapCanvas({
                 right: Math.max(pad.right, sidePad),
               },
               maxZoom: 15,
-              duration: 700,
+              duration,
             });
+            return pad.bottom;
+          };
+          const token = ++fitTokenRef.current;
+          requestAnimationFrame(() => {
+            if (!mapRef.current || token !== fitTokenRef.current) return;
+            const measured = fit(700);
+            // Opening the route from the results list swaps a tall sheet for a low one,
+            // and the first measure still saw the tall one: the route was squeezed into
+            // a sliver and the map showed half the country. Fit again once it settled.
+            window.setTimeout(() => {
+              if (!mapRef.current || token !== fitTokenRef.current) return;
+              const now = getOverlayCameraPadding(map.getContainer()).bottom;
+              if (Math.abs(now - measured) > 40) fit(500);
+            }, 520);
           });
         }
       }

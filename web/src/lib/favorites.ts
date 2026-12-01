@@ -51,8 +51,12 @@ export function upsertPlace(kind: 'home' | 'work' | 'custom', place: Place, labe
     label: label ?? (kind === 'home' ? 'Home' : kind === 'work' ? 'Work' : place.label),
     place,
   };
-  const places = state.places.filter((p) => p.id !== id);
-  places.unshift(next);
+  // Updating a saved place keeps its position (a background address fill or an edit
+  // used to jump it to the top, and the home card then led to it instead of Work).
+  const at = state.places.findIndex((p) => p.id === id);
+  const places = [...state.places];
+  if (at >= 0) places[at] = next;
+  else places.unshift(next);
   const updated = { ...state, places };
   saveFavorites(updated);
   return updated;

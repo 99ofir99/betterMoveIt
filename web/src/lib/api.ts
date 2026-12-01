@@ -358,10 +358,12 @@ export const api = {
     }
   },
 
-  searchLines: async (q: string, signal?: AbortSignal): Promise<Line[]> => {
+  searchLines: async (q: string, signal?: AbortSignal, near?: LatLon | null): Promise<Line[]> => {
     if (!q.trim()) return [];
+    // Rounded to ~100 m: enough to put local lines first, and walking does not change the URL.
+    const where = near ? `&lat=${near.lat.toFixed(3)}&lon=${near.lon.toFixed(3)}` : '';
     const data = await getJson<{ results: Line[] }>(
-      `/api/lines/search?q=${encodeURIComponent(q)}`,
+      `/api/lines/search?q=${encodeURIComponent(q)}${where}`,
       signal
     );
     return data.results;

@@ -6,7 +6,7 @@
 function endpointCity(side) {
   let s = String(side || '').trim();
   if (!s) return '';
-  s = s.replace(/[-_]\d{1,3}$/u, '').trim();
+  s = s.replace(/[-_]\d{1,3}[#\u05D0-\u05EA]?$/u, '').trim();
   const afterSlash = s.includes('/') ? s.split('/').pop() || s : s;
   const hy = afterSlash.split('-');
   if (hy.length >= 2) {

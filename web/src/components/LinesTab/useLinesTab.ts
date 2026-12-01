@@ -50,7 +50,7 @@ export function useLinesTab({ onOpenLine, near, nearIsLive, destination }: Lines
   const category: LineCategoryFilter = isFavouritesTab ? 'all' : tab;
   const query = searchQuery.trim();
 
-  const { lines, loading, error, isPopular } = useLinesSearch(isFavouritesTab ? '' : searchQuery);
+  const { lines, loading, error, isPopular } = useLinesSearch(isFavouritesTab ? '' : searchQuery, near);
 
   const recent = useMemo(() => loadRecentLines(), [recentTick, searchQuery]);
 

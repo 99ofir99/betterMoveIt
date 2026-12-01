@@ -30,6 +30,10 @@ function visibleOverlapFromBottom(
 ): number {
   const r = el.getBoundingClientRect();
   if (r.height < 8 || r.width < 8) return 0;
+  // A parked sheet (the results list kept alive under an open route) is invisible but
+  // still tall: counting it left the route a sliver of map and the camera zoomed out
+  // to half the country.
+  if (el.classList.contains('sheet--parked') || getComputedStyle(el).visibility === 'hidden') return 0;
   // with-nav sheets end above the tab bar; still count them as bottom-docked.
   if (r.bottom < mapRect.bottom - BOTTOM_DOCK_SLACK_PX) return 0;
   // From the overlay's top edge down to the map bottom (includes tab bar under the sheet).

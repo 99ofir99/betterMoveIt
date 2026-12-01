@@ -44,10 +44,17 @@ export function buildWaitOptions(args: {
   });
 
   if (preferredRoutes.length > 1) {
-    const preferredGroups = preferredRoutes.map((pref) => {
-      const found = stopDepartures.find((d) => matchesRoute(d, pref));
-      return found ?? synthetic(pref);
-    });
+    // A line that is not on the board yet gets no row: only the planned line's own
+    // time is known (the bundled 500 used to show the 506's destination and time).
+    const isPlanned = (r: RouteInfo) =>
+      r.index === plannedLeg.route.index || r.shortName === plannedLeg.route.shortName;
+    const preferredGroups = preferredRoutes
+      .map((pref) => {
+        const found = stopDepartures.find((d) => matchesRoute(d, pref));
+        return found ?? (isPlanned(pref) ? synthetic(pref) : null);
+      })
+      .filter((g): g is DepartureGroup => g != null);
+    if (preferredGroups.length === 0) preferredGroups.push(synthetic(plannedLeg.route));
     const preferredKeys = new Set(
       preferredGroups.map((g) => routeKey(g.route, g.headsign)),
     );

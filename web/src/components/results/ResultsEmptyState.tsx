@@ -60,6 +60,15 @@ function copyFor(p: ResultsEmptyStateProps): EmptyCopy {
       hint: t('There are no stops within walking distance of the start or the destination.'),
     };
   }
+  if (p.reason === 'no_active_service') {
+    // The chosen date is outside the timetable we hold (about a week ahead).
+    return {
+      icon: 'history',
+      title: t('No timetable for that date yet'),
+      hint: t('Timetables are available for about a week ahead. Choose a closer date.'),
+      action: { label: t('Choose departure time'), run: p.onChangeTime },
+    };
+  }
   return {
     icon: 'history',
     title: t('No route found'),

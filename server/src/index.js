@@ -99,6 +99,9 @@ function feedClock(dateParam, timeParam) {
       `in ${Date.now() - tDay}ms`
   );
 }
+// Small one-off indexes, built now rather than on some rider's first tap.
+store.stopHasDepartures(0);
+store.searchRoutes('1', 1);
 
 // ------------------------------------------------------------------ live trips
 
@@ -168,7 +171,13 @@ app.get('/api/nearby', safe(async (req, res) => {
     return res.status(400).json({ error: 'lat/lon required' });
   }
   const clock = feedClock(req.query.date, req.query.time);
-  const near = store.nearby(lat, lon, radius, withDepartures ? 18 : 30);
+  // Ask for a few more, then drop the stops nobody can board at (a central station's
+  // drop-off bay used to be the "nearest station", with arriving buses listed as leaving).
+  const want = withDepartures ? 18 : 30;
+  const near = store
+    .nearby(lat, lon, radius, want + 8)
+    .filter((n) => store.stopHasDepartures(n.stop))
+    .slice(0, want);
   // Same live times as the stop's own board (a short wait: this list must stay snappy).
   const live = withDepartures ? await liveNow(req, 400) : null;
   const stops = near.map((n) => {
@@ -221,7 +230,7 @@ app.get('/api/stop/:id/departures', async (req, res) => {
   // Feed that names each bus's trip: every time on the board is that trip's timetable
   // time plus its measured delay (liveTrips.js). Otherwise the older overlays below.
   const tripLive = await liveNow(req);
-  const board = departuresAtStop(store, stopIdx, clock, horizon, 40, tripLive);
+  const board = departuresAtStop(store, stopIdx, clock, horizon, 120, tripLive);
 
   // Overlay SIRI expected times when a key is configured; else estimate from live vehicles.
   // Moovit accuracy: green/yellow/red from GPS freshness; black = schedule.
@@ -375,7 +384,10 @@ app.get('/api/stop/:id/departures', async (req, res) => {
 app.get('/api/lines/search', (req, res) => {
   const q = String(req.query.q || '');
   if (q.trim().length < 1) return res.json({ results: [] });
-  const results = store.searchRoutes(q, Number(req.query.limit) || 40);
+  const lat = Number(req.query.lat);
+  const lon = Number(req.query.lon);
+  const near = req.query.lat != null && Number.isFinite(lat) && Number.isFinite(lon) ? { lat, lon } : null;
+  const results = store.searchRoutes(q, Math.min(Number(req.query.limit) || 40, 80), near);
   res.json({ results });
 });
 

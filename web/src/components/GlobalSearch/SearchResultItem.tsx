@@ -7,7 +7,8 @@ import { isHeavyRailRoute, railTrainNumber } from '../../lib/railLabel';
 import { SearchFavButton } from './SearchFavButton';
 import { RouteBadge } from '../common/RouteBadge';
 import { operatorColor } from '../../lib/operatorColor';
-import { t } from '../../lib/i18n';
+import { getLocale, t } from '../../lib/i18n';
+import { formatDistance } from '../../lib/format';
 
 interface SearchResultItemProps {
   result: SearchResult;
@@ -101,6 +102,15 @@ export function SearchResultItem({
       lon: r.lon,
       code: r.code,
     };
+    // How far it is tells same-named stops in different cities apart ("52 km").
+    // The English name is for the English app only.
+    const stopMeta = [
+      r.distance != null ? formatDistance(r.distance) : '',
+      getLocale() === 'en' ? r.nameEn : '',
+      r.code ? t('Stop {code}', { code: r.code }) : '',
+    ]
+      .filter(Boolean)
+      .join(' · ');
     return (
       <li className="search-result-row">
         <button type="button" className="suggestions__row" onClick={() => onPickStop(stop)}>
@@ -109,13 +119,7 @@ export function SearchResultItem({
           </span>
           <span className="suggestions__text">
             <span className="suggestions__name">{r.name}</span>
-            {(r.nameEn || r.code) && (
-              <span className="suggestions__meta">
-                {r.nameEn}
-                {r.nameEn && r.code ? ' · ' : ''}
-                {r.code ? t('Stop {code}', { code: r.code }) : ''}
-              </span>
-            )}
+            {stopMeta && <span className="suggestions__meta">{stopMeta}</span>}
           </span>
         </button>
         <SearchFavButton

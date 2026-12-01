@@ -47,6 +47,8 @@ const CORRIDOR_ALT_LIMIT = 8;
 const DIRECT_WALK_MAX_M = 2500;
 /** Before this hour, yesterday's trips with GTFS times past 24:00 are still running. */
 const NIGHT_OVERFLOW_SEC = 6 * 3600;
+/** Time one plan() may spend on extra options after the first search (see overBudget). */
+const PLAN_BUDGET_MS = Number(process.env.PLAN_BUDGET_MS) || 9000;
 
 function journeyScore(j) {
   return j.arrivalSeconds + j.transfers * TRANSFER_PENALTY_SEC;
@@ -224,6 +226,10 @@ export class JourneyPlanner {
       live: planLiveArrays(s, live, dateInt),
     };
     const MAX_RESULTS = 8;
+    // One answer is up to ~25 searches, and each takes seconds on a small shared CPU
+    // (a cross-country trip ran 40+ s and froze every other request meanwhile). The
+    // leave-now search always runs; the extra variety stops once the budget is spent.
+    const overBudget = () => Date.now() - t0 > PLAN_BUDGET_MS;
 
     // Primary answer: leave now, arrive as early as possible.
     const journeys = [];
@@ -333,7 +339,7 @@ export class JourneyPlanner {
       }
       if (primaryRoutes.length > 1) banSets.push(new Set(primaryRoutes));
       for (const bannedRoutes of banSets) {
-        if (journeys.length >= MAX_RESULTS) break;
+        if (journeys.length >= MAX_RESULTS || overBudget()) break;
         const alt = this.planOnce({
           ...ctx,
           departAt: secondsSinceMidnight,
@@ -355,7 +361,7 @@ export class JourneyPlanner {
     if (cursor == null) cursor = secondsSinceMidnight;
     else cursor += 60;
     const profileHorizon = secondsSinceMidnight + 4 * 3600;
-    for (let i = 0; i < 10 && journeys.length < MAX_RESULTS && cursor <= profileHorizon; i++) {
+    for (let i = 0; i < 10 && journeys.length < MAX_RESULTS && cursor <= profileHorizon && !overBudget(); i++) {
       const later = this.planOnce({ ...ctx, departAt: cursor });
       if (!later?.journey) break;
       const before = journeys.length;
@@ -404,6 +410,7 @@ export class JourneyPlanner {
         journeys.filter(simpleRail).map(firstRouteIdx).filter((x) => x != null)
       );
       const tryRail = (departAt, keepRoute) => {
+        if (overBudget()) return null;
         let bannedRoutes = banDestBuses;
         if (keepRoute != null && banDestBuses.has(keepRoute)) {
           bannedRoutes = new Set(banDestBuses);
@@ -443,7 +450,7 @@ export class JourneyPlanner {
         let railCursor = firstBoardSec(railJ);
         if (railCursor == null) railCursor = secondsSinceMidnight + 20 * 60;
         else railCursor += 60;
-        for (let i = 0; i < 2 && railCursor <= profileHorizon; i++) {
+        for (let i = 0; i < 2 && railCursor <= profileHorizon && !overBudget(); i++) {
           const laterRail = this.planOnce({
             ...ctx,
             departAt: railCursor,
@@ -1096,13 +1103,28 @@ export class JourneyPlanner {
     const last = legs[lastIdx];
     if (!last?.from || !last?.to || !last.route) return [];
 
-    let readySec = last.departure - 120;
-    for (let i = lastIdx - 1; i >= 0; i--) {
-      if (legs[i].mode === 'transit' && Number.isFinite(legs[i].arrival)) {
-        readySec = legs[i].arrival + (legs[i].lateSec ?? 0);
-        break;
-      }
+    // Where the rider is before this ride and when: off the previous ride, or leaving
+    // the origin. A sibling line may board at another stop up to 550 m away, so the walk
+    // there has to fit (it used to be ignored: "change in 30 s to a stop 480 m away").
+    const before = legs.slice(0, lastIdx);
+    const after = legs.slice(lastIdx + 1);
+    const walkIn = before.length && before[before.length - 1].mode === 'walk' ? before[before.length - 1] : null;
+    const prevRide = [...before].reverse().find((l) => l.mode === 'transit') ?? null;
+    const walkInFrom = walkIn?.from ?? prevRide?.to ?? last.from;
+    const walkInFromName = walkIn?.fromName ?? prevRide?.toName ?? last.fromName;
+    let readySec;
+    if (prevRide && Number.isFinite(prevRide.arrival)) {
+      readySec = prevRide.arrival + (prevRide.lateSec ?? 0);
+    } else {
+      // First ride: the moment the rider leaves for the planned one.
+      readySec = last.departure - 120 - (walkIn?.durationSec ?? 0);
     }
+    // A line the journey already rides is not "another option" for its last ride.
+    const usedNames = new Set(
+      legs
+        .filter((l) => l.mode === 'transit')
+        .map((l) => (l.route.displayName || l.route.shortName || '').trim())
+    );
 
     // Stay on the same drop-off corridor — do NOT use the full 1.6 km egress
     // ring (that pulled in unrelated Petah Tikva streets as "alts").
@@ -1135,9 +1157,12 @@ export class JourneyPlanner {
     const depCap = readySec + 2.5 * 3600;
     for (const n of boardStops) {
       const stop = n.stop;
+      const walkInM = haversine(walkInFrom.lat, walkInFrom.lon, s.stopLat[stop], s.stopLon[stop]);
+      if (walkInM > Math.max(this.maxWalkM ?? 1200, 300)) continue;
+      const stopReady = readySec + Math.round(walkInM / this.walkSpeedMps);
       const start = useDay
-        ? s.lowerBoundDayStopTrip(day, stop, readySec)
-        : s.lowerBoundStopTrip(stop, readySec);
+        ? s.lowerBoundDayStopTrip(day, stop, stopReady)
+        : s.lowerBoundStopTrip(stop, stopReady);
       const end = useDay ? day.start[stop + 1] : s.stopTripStart[stop + 1];
       for (let idx = start; idx < end; idx++) {
         const dep = useDay ? s.dayStopTripDepAt(day, idx) : s.stopTripDepAt(idx);
@@ -1149,7 +1174,7 @@ export class JourneyPlanner {
         // Never bundle light rail into a bus corridor chip (Moovit keeps R1 separate).
         if (modeFamily(cand.type, cand.typeName) !== primaryFamily) continue;
         const sn = (cand.displayName || cand.shortName || '').trim();
-        if (!sn || sn === primaryName) continue;
+        if (!sn || sn === primaryName || usedNames.has(sn)) continue;
         const prev = bestByName.get(sn);
         if (prev && prev.departure <= dep) continue;
 
@@ -1202,9 +1227,34 @@ export class JourneyPlanner {
         tripId: s.tripGtfsId ? s.tripGtfsId[alt.trip] : undefined,
         tripIndex: alt.trip,
       };
-      const newLegs = legs.map((l, i) => (i === lastIdx ? altLeg : l));
-      // Egress walk after last ride still ends at the same destination.
-      const arriveAt = alt.arrival + (journey.arrivalSeconds - last.arrival);
+      // The walks around the ride follow the sibling's own stops (they used to keep
+      // the planned line's: "board at stop A" after a walk that ended at stop B).
+      const walk = (fromPt, fromName, toPt, toName) => {
+        const m = haversine(fromPt.lat, fromPt.lon, toPt.lat, toPt.lon);
+        if (m < 25) return [];
+        return [{
+          mode: 'walk',
+          fromName,
+          toName,
+          from: fromPt,
+          to: toPt,
+          distanceM: Math.round(m),
+          durationSec: Math.round(m / this.walkSpeedMps),
+        }];
+      };
+      const head = walkIn ? before.slice(0, -1) : before;
+      const walkOut = after.length && after[0].mode === 'walk' ? after[0] : null;
+      const tail = walkOut ? after.slice(1) : after;
+      const outTo = walkOut?.to ?? last.to;
+      const outLegs = walk(altLeg.to, altLeg.toName, outTo, walkOut?.toName ?? last.toName);
+      const newLegs = [
+        ...head,
+        ...walk(walkInFrom, walkInFromName, altLeg.from, altLeg.fromName),
+        altLeg,
+        ...outLegs,
+        ...tail,
+      ];
+      const arriveAt = alt.arrival + (outLegs[0]?.durationSec ?? 0);
       const j = this.describe(newLegs, journey.departSeconds, arriveAt);
       // `arriveAt` is already a timetable time here; only the leave time was real.
       if (j._late) {
