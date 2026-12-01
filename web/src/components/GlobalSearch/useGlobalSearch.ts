@@ -16,6 +16,7 @@ import {
   toggleFavoriteStop,
 } from '../../lib/favorites';
 import { loadHistory } from '../../lib/history';
+import { mergePlaces, photonSearchDirect } from '../../lib/photonDirect';
 import { useStableLatLon } from '../../lib/useStableLatLon';
 import type { LatLon, Line, Place, SearchResult, Stop } from '../../types';
 import type { SearchTarget } from './types';
@@ -125,15 +126,35 @@ export function useGlobalSearch(bias: LatLon | null, target: SearchTarget) {
     }
     const ctrl = new AbortController();
     setPlacesLoading(true);
-    const timer = setTimeout(async () => {
-      try {
-        const next = await api.geocodeSearch(trimmed, stableBias, ctrl.signal);
-        if (!ctrl.signal.aborted) setPlaces(next);
-      } catch {
-        // geocodeSearch already answers [] on failure; never leave "Searching…" up.
-      } finally {
-        if (!ctrl.signal.aborted) setPlacesLoading(false);
-      }
+    const timer = setTimeout(() => {
+      // Two sources side by side: our server (Nominatim/Photon + Esri house numbers)
+      // and Photon straight from the browser, which still answers when our server is
+      // asleep or slow. Each shows as soon as it arrives; the server's go first.
+      let server: SearchResult[] = [];
+      let direct: SearchResult[] = [];
+      let pending = 2;
+      const show = () => {
+        if (!ctrl.signal.aborted) setPlaces(mergePlaces(server, direct));
+      };
+      const settle = () => {
+        pending -= 1;
+        if (pending === 0 && !ctrl.signal.aborted) setPlacesLoading(false);
+      };
+      api
+        .geocodeSearch(trimmed, stableBias, ctrl.signal)
+        .then((r) => {
+          server = r;
+          show();
+        })
+        .catch(() => {})
+        .finally(settle);
+      photonSearchDirect(trimmed, stableBias, ctrl.signal)
+        .then((r) => {
+          direct = r;
+          show();
+        })
+        .catch(() => {})
+        .finally(settle);
     }, PLACE_SEARCH_DELAY_MS);
     return () => {
       clearTimeout(timer);
@@ -156,8 +177,11 @@ export function useGlobalSearch(bias: LatLon | null, target: SearchTarget) {
     return dedupeSearchResults(merged);
   }, [main, places, target]);
 
-  // "Searching…" only while there is nothing to show yet; places then join quietly.
-  const loading = mainLoading || (placesLoading && results.length === 0);
+  // "Searching…" only while there is nothing to show yet. Once anything is on screen,
+  // slower sources join below it with a quiet "Loading more…".
+  const busy = mainLoading || placesLoading;
+  const loading = busy && results.length === 0;
+  const loadingMore = busy && results.length > 0;
 
   const placeIsFavored = useCallback(
     (place: Place) => isLocationFavored(place),
@@ -191,6 +215,7 @@ export function useGlobalSearch(bias: LatLon | null, target: SearchTarget) {
     setQ,
     results,
     loading,
+    loadingMore,
     error,
     favs,
     recentPlaces,

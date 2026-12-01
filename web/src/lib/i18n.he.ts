@@ -293,6 +293,7 @@ export const HE: Record<string, string> = {
   'Search for an address or place': 'חיפוש כתובת או מקום',
   'Search stops, lines, places…': 'חיפוש תחנות, קווים, מקומות…',
   'Searching…': 'מחפשים…',
+  'Loading more…': 'טוענים עוד…',
   'See when your trip is fastest': 'מתי הנסיעה הכי מהירה',
   'Select line {line}': 'בחירת קו {line}',
   'Select {name}': 'בחירת {name}',
