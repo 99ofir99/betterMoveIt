@@ -79,13 +79,17 @@ export function ChevronRightIcon({ size = 16, className }: IconProps) {
   );
 }
 
-/** Live real-time signal (dot + two arcs), Moovit "live" glyph. */
+/**
+ * Live real-time signal (dot + two arcs), Moovit "live" glyph. The arcs light
+ * up one after the other, like a broadcast (CSS `.live-sig`; still under
+ * prefers-reduced-motion).
+ */
 export function LiveSignalIcon({ size = 14, className }: IconProps) {
   return (
-    <svg {...base(size)} className={className} fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
+    <svg {...base(size)} className={['live-sig', className].filter(Boolean).join(' ')} fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
       <circle cx="12" cy="17" r="1.6" fill="currentColor" stroke="none" />
-      <path d="M8.2 13.2a5.4 5.4 0 0 1 7.6 0" />
-      <path d="M4.9 9.9a10 10 0 0 1 14.2 0" />
+      <path className="live-sig__arc1" d="M8.2 13.2a5.4 5.4 0 0 1 7.6 0" />
+      <path className="live-sig__arc2" d="M4.9 9.9a10 10 0 0 1 14.2 0" />
     </svg>
   );
 }

@@ -11457,3 +11457,19 @@ button.home-card-dots__dot {
     font-size: 14px;
   }
 }
+
+/* Live signal glyph: the two arcs light up in turn (inner, then outer), then
+   both fade and the cycle repeats, like Moovit's broadcasting "live" icon. */
+.live-sig__arc1,
+.live-sig__arc2 {
+  animation: live-sig-wave 1.6s ease-in-out infinite;
+}
+.live-sig__arc2 { animation-delay: 0.25s; }
+@keyframes live-sig-wave {
+  0%, 100% { opacity: 0.25; }
+  30%, 65% { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .live-sig__arc1,
+  .live-sig__arc2 { animation: none; }
+}
